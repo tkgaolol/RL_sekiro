@@ -67,7 +67,7 @@ class DQNNetwork(nn.Module):
         return x
 
 class DQN():
-    def __init__(self, observation_width, observation_height, action_space, model_file, log_file, specific_model=None):
+    def __init__(self, observation_width, observation_height, action_space, model_file, log_file, specific_model=None, use_latest=False):
         # Device configuration
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         print(f"[INFO] Using device: {self.device}")
@@ -103,54 +103,85 @@ class DQN():
         self.current_session_dir = os.path.join(model_file, self.session_time)
         os.makedirs(self.current_session_dir, exist_ok=True)
         
-        # Load model based on specific_model parameter or find latest
-        self.model_path = self._get_model_path(specific_model)
+        # Create session-specific log directory to avoid multiple lines in tensorboard
+        self.current_log_dir = os.path.join(log_file, self.session_time)
+        os.makedirs(self.current_log_dir, exist_ok=True)
+        
+        # Load model based on parameters
+        self.model_path = self._get_model_path(specific_model, use_latest)
         self._load_model()
         
-        # Initialize tensorboard writer
-        self.writer = SummaryWriter(self.log_file)
+        # Initialize tensorboard writer with session-specific directory
+        self.writer = SummaryWriter(self.current_log_dir)
         
-    def _get_model_path(self, specific_model):
-        """Get the model path based on specific_model parameter or find latest"""
+    def _get_model_path(self, specific_model, use_latest):
+        """Get the model path based on parameters"""
         if specific_model:
             # If specific model is provided, use it
             if os.path.exists(specific_model):
                 print(f"[INFO] Using specified model: {specific_model}")
                 return specific_model
             else:
-                print(f"[WARNING] Specified model {specific_model} not found, searching for latest...")
+                print(f"[WARNING] Specified model {specific_model} not found, starting new model")
+                return os.path.join(self.current_session_dir, "episode_0000.pth")
         
-        # Find the latest model with highest episode number
-        latest_model = self._find_latest_model()
-        if latest_model:
-            print(f"[INFO] Using latest model: {latest_model}")
-            return latest_model
+        elif use_latest:
+            # Find the latest model with highest episode number
+            latest_model = self._find_latest_model()
+            if latest_model:
+                print(f"[INFO] Using latest model: {latest_model}")
+                return latest_model
+            else:
+                print("[WARNING] No existing models found, starting new model")
+                return os.path.join(self.current_session_dir, "episode_0000.pth")
+        
         else:
-            # No existing model found, will create new one
+            # Default: start a new model
+            print("[INFO] Starting new model")
             return os.path.join(self.current_session_dir, "episode_0000.pth")
     
     def _find_latest_model(self):
-        """Find the latest model with the highest episode number"""
-        # Search for models in all time-based subdirectories
-        pattern = os.path.join(self.model_file, "*", "episode_*.pth")
-        model_files = glob.glob(pattern)
-        
-        if not model_files:
+        """Find the latest model from the most recent training session"""
+        # Get all timestamp directories
+        if not os.path.exists(self.model_file):
             return None
         
-        # Extract episode numbers and find the highest
-        latest_episode = -1
-        latest_file = None
+        timestamp_dirs = []
+        for item in os.listdir(self.model_file):
+            item_path = os.path.join(self.model_file, item)
+            if os.path.isdir(item_path):
+                # Check if directory name matches timestamp format (YYYYMMDD_HHMMSS)
+                if re.match(r'\d{8}_\d{6}', item):
+                    timestamp_dirs.append(item)
         
-        for model_file in model_files:
-            match = re.search(r'episode_(\d+)\.pth', model_file)
-            if match:
-                episode_num = int(match.group(1))
-                if episode_num > latest_episode:
-                    latest_episode = episode_num
-                    latest_file = model_file
+        if not timestamp_dirs:
+            return None
         
-        return latest_file
+        # Sort timestamp directories (most recent first)
+        timestamp_dirs.sort(reverse=True)
+        
+        # Find the latest model in the most recent session
+        dir_path = os.path.join(self.model_file, timestamp_dirs[1])
+        pattern = os.path.join(dir_path, "episode_*.pth")
+        model_files = glob.glob(pattern)
+        
+        if model_files:
+            # Extract episode numbers and find the highest in this session
+            latest_episode = -1
+            latest_file = None
+            
+            for model_file in model_files:
+                match = re.search(r'episode_(\d+)\.pth', model_file)
+                if match:
+                    episode_num = int(match.group(1))
+                    if episode_num > latest_episode:
+                        latest_episode = episode_num
+                        latest_file = model_file
+            
+            if latest_file:
+                return latest_file
+        
+        return None
     
     def _load_model(self):
         """Load model if it exists"""
