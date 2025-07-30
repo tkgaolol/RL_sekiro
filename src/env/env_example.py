@@ -24,8 +24,14 @@ def test_environment():
     # Create environment
     env = SekiroEnv()
     
-    print(f"[INFO] Action space size: {env.get_action_space_size()}")
+    print(f"[INFO] Action space size: {env.get_action_space_size()} (5 directions × 5 actions)")
     print(f"[INFO] State shape: {env.get_state_shape()}")
+    print(f"[INFO] Now testing combined direction + action movements!")
+    print(f"[INFO] Actions 0-4: Base actions only")
+    print(f"[INFO] Actions 5-9: Forward + base actions") 
+    print(f"[INFO] Actions 10-14: Back + base actions")
+    print(f"[INFO] Actions 15-19: Left + base actions")
+    print(f"[INFO] Actions 20-24: Right + base actions")
     
     # Wait for user to unpause
     print("[INFO] Press 'T' to start environment test")
@@ -56,8 +62,11 @@ def test_environment():
                 
                 # Print step information
                 if step_count % 10 == 0:
-                    print(f"[INFO] Step {step_count}: action={action}, reward={reward:.2f}")
+                    # Get action description for better understanding
+                    action_desc = env.action_manager.get_action_description(action)
+                    print(f"[INFO] Step {step_count}: action={action} ({action_desc}), reward={reward:.2f}")
                     print(f"       Self blood: {info['self_blood']}, Boss blood: {info['boss_blood']}")
+                    print(f"       Self rigidity: {info['self_rigidity']}, Boss rigidity: {info['boss_rigidity']}")
                 
                 state = next_state
                 total_reward += reward
@@ -115,7 +124,8 @@ def test_individual_components():
     
     print(f"[INFO] Testing ActionManager...")
     print(f"       Action space size: {action_manager.get_action_space_size()}")
-    print(f"       Action names: {action_manager.get_action_names()}")
+    print(f"       Available directions: {action_manager.get_directions()}")
+    print(f"       Available base actions: {action_manager.get_base_actions()}")
     
     # Test reward manager
     from src.env.rewards import RewardManager
@@ -178,6 +188,101 @@ def test_blood_and_rigidity_location():
         cv2.destroyAllWindows()
         print("[INFO] Blood location test completed")
 
+def test_combined_actions():
+    """Test the new combined action system (direction + action)"""
+    print("\n[INFO] Testing Combined Action System")
+    print("=====================================")
+    
+    # Test action manager
+    from src.env.actions import ActionManager
+    action_manager = ActionManager()
+    
+    print(f"[INFO] Action space size: {action_manager.get_action_space_size()}")
+    print(f"[INFO] Available directions: {action_manager.get_directions()}")
+    print(f"[INFO] Available base actions: {action_manager.get_base_actions()}")
+    
+    print("\n[INFO] All 25 Action Combinations:")
+    print("-" * 60)
+    
+    # Display all possible actions with their indices
+    for i in range(action_manager.get_action_space_size()):
+        action_name = action_manager.get_action_names()[i]
+        description = action_manager.get_action_description(i)
+        direction_idx, action_idx = action_manager._decode_action(i)
+        direction = action_manager.get_directions()[direction_idx]
+        base_action = action_manager.get_base_actions()[action_idx]
+        
+        print(f"Action {i:2d}: {action_name:15s} | {description:25s} | Dir: {direction:7s}, Act: {base_action}")
+    
+    print("\n[INFO] Action Decoding Examples:")
+    print("-" * 40)
+    
+    # Test some specific interesting actions
+    interesting_actions = [0, 1, 5, 6, 11, 16, 18, 20, 24]
+    
+    for action in interesting_actions:
+        direction_idx, action_idx = action_manager._decode_action(action)
+        direction = action_manager.get_directions()[direction_idx]
+        base_action = action_manager.get_base_actions()[action_idx]
+        description = action_manager.get_action_description(action)
+        
+        print(f"Action {action:2d}: Direction={direction:8s} + Action={base_action:8s} -> {description}")
+    
+    print("\n[INFO] Interactive Action Testing")
+    print("-" * 35)
+    print("Enter action numbers (0-24) to test, or 'q' to quit:")
+    print("Examples to try:")
+    print("  0  = Do nothing")
+    print("  6  = Move forward + attack") 
+    print("  11 = Move back + attack")
+    print("  18 = Move left + jump")
+    print("  24 = Move right + dodge")
+    
+    while True:
+        try:
+            user_input = input("\nEnter action number (0-24) or 'q' to quit: ").strip()
+            
+            if user_input.lower() == 'q':
+                break
+                
+            action = int(user_input)
+            
+            if not action_manager.is_valid_action(action):
+                print(f"[ERROR] Invalid action: {action}. Must be 0-24")
+                continue
+            
+            # Show action details
+            description = action_manager.get_action_description(action)
+            direction_idx, action_idx = action_manager._decode_action(action)
+            direction = action_manager.get_directions()[direction_idx]
+            base_action = action_manager.get_base_actions()[action_idx]
+            
+            print(f"[INFO] Action {action}: {description}")
+            print(f"       Breakdown: Direction={direction}, Base Action={base_action}")
+            
+            # Ask if user wants to execute (for demonstration only)
+            execute = input("       Execute this action? (y/n): ").strip().lower()
+            
+            if execute == 'y':
+                print(f"       [DEMO] Executing: {description}")
+                print(f"       [DEMO] This would call:")
+                if direction != 'nothing':
+                    print(f"         - directkeys.go_{direction}()")
+                if base_action != 'nothing':
+                    print(f"         - directkeys.{base_action}()")
+                
+                # NOTE: We don't actually execute the action here to avoid 
+                # interfering with the game during testing
+                print("       [DEMO] Action execution simulated (not actually performed)")
+            
+        except ValueError:
+            print("[ERROR] Please enter a valid number (0-24) or 'q'")
+        except KeyboardInterrupt:
+            print("\n[INFO] Interactive testing interrupted")
+            break
+    
+    print("\n[INFO] Combined action testing completed!")
+
 def test_complete_lock_checking(controller):
     """Test the complete lock checking functionality"""
     print("[INFO] Testing complete lock checking functionality...")
@@ -209,8 +314,8 @@ if __name__ == "__main__":
     print("====================")
     
     # choice = input("Test (1) Full environment or (2) Individual components or (3) Blood and Rigidity location or (4) Lock checking? Enter 1, 2, 3, or 4: ")
-    choice = input("Test (1) Full environment or (2) Individual components or (3) Blood and Rigidity location? Enter 1, 2, or 3: ")
-    
+    choice = input("Test (1) Full environment or (2) Individual components or (3) Blood and Rigidity location or (4) Combined Actions? Enter 1, 2, 3, or 4: ")
+    # choice = input("Test (1) Full environment or (2) Individual components or (3) Blood and Rigidity location? Enter 1, 2, or 3: ")
     if choice == "1":
         test_environment()
     elif choice == "2":
@@ -220,7 +325,8 @@ if __name__ == "__main__":
     # elif choice == "4":
     #     controller = GameController()
     #     test_complete_lock_checking(controller)
-
+    elif choice == "4":
+        test_combined_actions()
     else:
         print("Invalid choice. Testing individual components by default.")
         test_individual_components() 

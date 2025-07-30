@@ -52,8 +52,8 @@ class RewardManager:
         
         # Normal gameplay rewards
         else:
-            self_blood_reward = IDLE_PENALTY
-            boss_blood_reward = IDLE_PENALTY
+            self_blood_reward = 0
+            boss_blood_reward = 0
             self_rigidity_reward = 0
             boss_rigidity_reward = 0
             
@@ -82,6 +82,8 @@ class RewardManager:
                 boss_rigidity_reward = BOSS_RIGIDITY_REWARD
             
             total_reward = self_blood_reward + boss_blood_reward + self_rigidity_reward + boss_rigidity_reward
+            if total_reward == 0:
+                total_reward = IDLE_PENALTY
             self.emergency_break_count = 0  # Reset emergency break counter
             
             return total_reward, False, False

@@ -28,7 +28,7 @@ RIGIDITY_WINDOW = (320, 71, 725, 540)   # Rigidity detection coordinates (x1, y1
 # DQN TRAINING PARAMETERS
 # =============================================================================
 # Core DQN hyperparameters
-ACTION_SIZE = 5           # Number of available actions [nothing, attack, jump, defense, dodge]
+ACTION_SIZE = 25           # Number of available actions [5 directions × 5 actions = 25 combinations]
 EPISODES = 3000           # Total number of training episodes
 BATCH_SIZE = 16           # Batch size for neural network training
 UPDATE_STEP = 50          # Steps between target network updates

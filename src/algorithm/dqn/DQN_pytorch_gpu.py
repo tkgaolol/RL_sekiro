@@ -34,36 +34,51 @@ class DQNNetwork(nn.Module):
         self.state_h = observation_height
         self.action_dim = action_space
         
-        # Convolutional layers
-        self.conv1 = nn.Conv2d(1, 32, kernel_size=5, padding=2)
-        self.pool1 = nn.MaxPool2d(2, 2)
-        self.conv2 = nn.Conv2d(32, 64, kernel_size=5, padding=2)
-        self.pool2 = nn.MaxPool2d(2, 2)
+        # alex net
+        self.net = nn.Sequential(
+        nn.Conv2d(1, 96, kernel_size=11, stride=4, padding=1), nn.ReLU(),
+        nn.MaxPool2d(kernel_size=3, stride=2),
+        nn.Conv2d(96, 256, kernel_size=5, padding=2), nn.ReLU(),
+        nn.MaxPool2d(kernel_size=3, stride=2),
+        nn.Conv2d(256, 384, kernel_size=3, padding=1), nn.ReLU(),
+        nn.Conv2d(384, 384, kernel_size=3, padding=1), nn.ReLU(),
+        nn.Conv2d(384, 256, kernel_size=3, padding=1), nn.ReLU(),
+        nn.MaxPool2d(kernel_size=3, stride=2),
+        nn.Flatten(),
+        nn.Linear(2304, 4096), nn.ReLU(),
+        nn.Dropout(p=0.5),
+        nn.Linear(4096, 4096), nn.ReLU(),
+        nn.Dropout(p=0.5),
+        nn.Linear(4096, self.action_dim))
+
+        # # Convolutional layers
+        # self.conv1 = nn.Conv2d(1, 32, kernel_size=5, padding=2)
+        # self.pool1 = nn.MaxPool2d(2, 2)
+        # self.conv2 = nn.Conv2d(32, 64, kernel_size=5, padding=2)
+        # self.pool2 = nn.MaxPool2d(2, 2)
         
-        # Calculate the size after conv layers
-        conv_output_size = int((self.state_w // 4) * (self.state_h // 4) * 64)
+        # # Calculate the size after conv layers
+        # conv_output_size = int((self.state_w // 4) * (self.state_h // 4) * 64)
         
-        # Fully connected layers
-        self.fc1 = nn.Linear(conv_output_size, 512)
-        self.dropout1 = nn.Dropout(0.0)  # Keep dropout rate at 0 since original was 1 (no dropout)
-        self.fc2 = nn.Linear(512, 256)
-        self.dropout2 = nn.Dropout(0.0)
-        self.fc3 = nn.Linear(256, self.action_dim)
-        self.dropout3 = nn.Dropout(0.0)
+        # # Fully connected layers
+        # self.fc1 = nn.Linear(conv_output_size, 512)
+        # self.fc2 = nn.Linear(512, 256)
+        # self.fc3 = nn.Linear(256, self.action_dim)
         
     def forward(self, x):
-        # Conv layers with ReLU and pooling
-        x = self.pool1(F.relu(self.conv1(x)))
-        x = self.pool2(F.relu(self.conv2(x)))
+        # # Conv layers with ReLU and pooling
+        # x = self.pool1(F.relu(self.conv1(x)))
+        # x = self.pool2(F.relu(self.conv2(x)))
         
-        # Flatten
-        x = x.view(x.size(0), -1)
+        # # Flatten
+        # x = x.view(x.size(0), -1)
         
-        # Fully connected layers
-        x = self.dropout1(F.relu(self.fc1(x)))
-        x = self.dropout2(F.relu(self.fc2(x)))
-        x = self.dropout3(self.fc3(x))
-        
+        # # Fully connected layers
+        # x = F.relu(self.fc1(x))
+        # x = F.relu(self.fc2(x))
+        # x = self.fc3(x)
+
+        x = self.net(x)
         return x
 
 class DQN():
