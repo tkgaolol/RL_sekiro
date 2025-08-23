@@ -1,6 +1,6 @@
 """
-Clean DQN Sekiro Training Script
-Focuses purely on training logic, uses SekiroEnv for all environment interaction
+PPO Sekiro Training Script
+Focuses on PPO training logic, uses SekiroEnv for all environment interaction
 """
 
 import sys
@@ -15,12 +15,13 @@ if project_root not in sys.path:
 
 from src.env import SekiroEnv
 from src.config import *
-from DQN_pytorch_gpu import DQN
+from ppo import PPO, BUFFER_SIZE
+import src.env.directkeys as directkeys
 
 
 def parse_args():
     """Parse command line arguments"""
-    parser = argparse.ArgumentParser(description='DQN Sekiro Training')
+    parser = argparse.ArgumentParser(description='PPO Sekiro Training')
     parser.add_argument('--model', type=str, default=None,
                         help='Specific model file to load')
     parser.add_argument('--latest', action='store_true',
@@ -29,8 +30,8 @@ def parse_args():
                         help=f'Number of episodes to train (default: {EPISODES})')
     parser.add_argument('--list-models', action='store_true',
                         help='List available models and exit')
-    parser.add_argument('--model-path', type=str, default=DQN_MODEL_PATH,
-                        help=f'Base path for model storage (default: {DQN_MODEL_PATH})')
+    parser.add_argument('--model-path', type=str, default=PPO_MODEL_PATH,
+                        help=f'Base path for model storage (default: {PPO_MODEL_PATH})')
     return parser.parse_args()
 
 
@@ -50,16 +51,16 @@ def main():
         if args.model:
             print("[INFO] --latest flag specified, ignoring --model argument and using latest model")
         print("[INFO] Will use latest available model")
-        # Initialize DQN agent with use_latest=True
-        agent = DQN(WIDTH, HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, None, use_latest=True)
+        # Initialize PPO agent with use_latest=True
+        agent = PPO(WIDTH, HEIGHT, ACTION_SIZE, model_path, PPO_LOG_PATH, None, use_latest=True)
     elif args.model:
         print(f"[INFO] Will use specific model: {args.model}")
-        # Initialize DQN agent with specific model
-        agent = DQN(WIDTH, HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, args.model, use_latest=False)
+        # Initialize PPO agent with specific model
+        agent = PPO(WIDTH, HEIGHT, ACTION_SIZE, model_path, PPO_LOG_PATH, args.model, use_latest=False)
     else:
         print("[INFO] Will start training with a new model")
-        # Initialize DQN agent with default behavior (new model)
-        agent = DQN(WIDTH, HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, None, use_latest=False)
+        # Initialize PPO agent with default behavior (new model)
+        agent = PPO(WIDTH, HEIGHT, ACTION_SIZE, model_path, PPO_LOG_PATH, None, use_latest=False)
     
     # List models if requested
     if args.list_models:
@@ -81,7 +82,7 @@ def main():
     env.handle_pause()
     
     # Training loop
-    num_step = 0  # Global step counter for logging
+    step_count = 0  # Global step counter for buffer management
     
     try:
         for episode in range(episodes):
@@ -99,37 +100,58 @@ def main():
                 if env.handle_pause():
                     continue
                 
-                # Choose action using DQN agent
-                action = agent.Choose_Action(state)
+                # Choose action using PPO agent (stochastic policy)
+                action, log_prob, value = agent.choose_action(state)
                 
                 # Take step in environment
                 next_state, reward, done, info = env.step(action)
                 
-                # Store experience in replay buffer
-                agent.Store_Data(state, action, reward, next_state, done)
+                # Store experience in PPO buffer
+                agent.store_experience(state, action, reward, value, log_prob, done)
                 
-                # Train the network if we have enough samples
-                if len(agent.replay_buffer) > BATCH_SIZE:
-                    num_step += 1
-                    agent.Train_Network(BATCH_SIZE, num_step, reward)
-                
-                # Update target network periodically
-                if episode_steps % UPDATE_STEP == 0:
-                    agent.Update_Target_Network()
-                
-                # Update state and episode metrics
-                state = next_state
-                episode_reward += reward
+                # Update counters
+                step_count += 1
                 episode_steps += 1
+                episode_reward += reward
+                
+                # PPO Update: Perform update when buffer is full
+                if step_count % BUFFER_SIZE == 0:
+                    print(f"[INFO] Updating PPO networks at step {step_count}")
+
+                    directkeys.press_esc()
+                    directkeys.pause()
+                    
+                    # Get final value for advantage computation
+                    if not done:
+                        _, _, last_value = agent.choose_action(next_state)
+                    else:
+                        last_value = 0
+                    
+                    # Finish the trajectory and update
+                    agent.finish_episode(last_value)
+                    agent.update()
+
+
+                
+                # Update state
+                state = next_state
                 
                 # Handle emergency break
                 if info['emergency_break']:
                     print("[WARNING] Emergency break triggered - saving model and pausing")
+                    # Finish current trajectory and update before saving
+                    if step_count % BUFFER_SIZE != 0:
+                        _, _, last_value = agent.choose_action(next_state)
+                        agent.finish_episode(last_value)
+                        agent.update()
                     agent.save_model(episode)
                     env.game_controller.set_paused(True)
                 
                 # Check if episode is done
                 if done:
+                    # If episode ends but buffer not full, we still need to finish the trajectory
+                    if step_count % BUFFER_SIZE != 0:
+                        agent.finish_episode(0)  # Episode ended, so value is 0
                     break
             
             # Episode finished
@@ -151,7 +173,9 @@ def main():
     
     except KeyboardInterrupt:
         print("\n[WARNING] Training interrupted by user")
-        # Save model before exiting
+        # Finish current trajectory and save model before exiting
+        if step_count % BUFFER_SIZE != 0:
+            agent.finish_episode(0)
         agent.save_model(episode)
     
     finally:

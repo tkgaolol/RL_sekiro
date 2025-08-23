@@ -10,7 +10,7 @@ import re
 import argparse
 import shutil
 from datetime import datetime
-from src.algorithm.dqn.DQN_pytorch_gpu import DQN
+from src.algorithm.dqn.dqn import DQN
 
 def list_models(model_path):
     """List all available models"""

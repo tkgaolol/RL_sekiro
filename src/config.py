@@ -8,14 +8,14 @@ Contains all hyperparameters and settings for the DQN agent
 # =============================================================================
 # Screen capture and preprocessing settings
 # Training parameters
-TRAIN_WIDTH = 146  #584,292,146,73,36
-TRAIN_HEIGHT = 150  #600,300,150,75,37
-TRAIN_WINDOW_SIZE = (220, 50, 804, 650)  # Screen capture coordinates (x1, y1, x2, y2)
+TRAIN_WIDTH = 120  #480,240,120,60,30
+TRAIN_HEIGHT = 125  #500,250,125,62,31
+TRAIN_WINDOW_SIZE = (290, 50, 770, 550)  # Screen capture coordinates (x1, y1, x2, y2)
 
 # Testing parameters (smaller for faster processing)
-TEST_WIDTH = 292
-TEST_HEIGHT = 300  
-TEST_WINDOW_SIZE = (220, 50, 804, 650)   # Slightly different y coordinate for testing
+TEST_WIDTH = 480
+TEST_HEIGHT = 500  
+TEST_WINDOW_SIZE = (290, 50, 770, 550)   # Slightly different y coordinate for testing
 
 # Common parameters
 WIDTH = TRAIN_WIDTH    # Default to training values
@@ -28,7 +28,8 @@ RIGIDITY_WINDOW = (320, 71, 725, 540)   # Rigidity detection coordinates (x1, y1
 # DQN TRAINING PARAMETERS
 # =============================================================================
 # Core DQN hyperparameters
-ACTION_SIZE = 25           # Number of available actions [5 directions × 5 actions = 25 combinations]
+# ACTION_SIZE = 25           # Number of available actions [5 directions × 5 actions = 25 combinations]
+ACTION_SIZE = 6           # Number of available actions [1 direction + 5 actions]
 EPISODES = 3000           # Total number of training episodes
 BATCH_SIZE = 16           # Batch size for neural network training
 UPDATE_STEP = 50          # Steps between target network updates
@@ -37,8 +38,12 @@ UPDATE_STEP = 50          # Steps between target network updates
 # FILE PATH PARAMETERS
 # =============================================================================
 # Model and logging directories
-DQN_MODEL_PATH = "model/"
-DQN_LOG_PATH = "logs/"
+DQN_MODEL_PATH = "dqn_model/"
+DQN_LOG_PATH = "dqn_logs/"
+
+# PPO model and logging directories
+PPO_MODEL_PATH = "ppo_model/"
+PPO_LOG_PATH = "ppo_logs/"
 
 # =============================================================================
 # REWARD SYSTEM PARAMETERS

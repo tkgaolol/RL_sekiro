@@ -258,6 +258,11 @@ def dead():
     time.sleep(0.5)
     ReleaseKey(dk["M"])
 
+def pause():
+    PressKey(dk["T"])
+    time.sleep(0.3)
+    ReleaseKey(dk["T"])
+
 if __name__ == '__main__':
     time.sleep(5)
     time1 = time.time()

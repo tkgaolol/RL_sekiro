@@ -24,14 +24,15 @@ def test_environment():
     # Create environment
     env = SekiroEnv()
     
-    print(f"[INFO] Action space size: {env.get_action_space_size()} (5 directions × 5 actions)")
+    # print(f"[INFO] Action space size: {env.get_action_space_size()} (5 directions × 5 actions)")
+    print(f"[INFO] Action space size: {env.get_action_space_size()} (1 direction + 5 actions)")
     print(f"[INFO] State shape: {env.get_state_shape()}")
-    print(f"[INFO] Now testing combined direction + action movements!")
-    print(f"[INFO] Actions 0-4: Base actions only")
-    print(f"[INFO] Actions 5-9: Forward + base actions") 
-    print(f"[INFO] Actions 10-14: Back + base actions")
-    print(f"[INFO] Actions 15-19: Left + base actions")
-    print(f"[INFO] Actions 20-24: Right + base actions")
+    # print(f"[INFO] Now testing combined direction + action movements!")
+    # print(f"[INFO] Actions 0-4: Base actions only")
+    # print(f"[INFO] Actions 5-9: Forward + base actions") 
+    # print(f"[INFO] Actions 10-14: Back + base actions")
+    # print(f"[INFO] Actions 15-19: Left + base actions")
+    # print(f"[INFO] Actions 20-24: Right + base actions")
     
     # Wait for user to unpause
     print("[INFO] Press 'T' to start environment test")
@@ -124,7 +125,7 @@ def test_individual_components():
     
     print(f"[INFO] Testing ActionManager...")
     print(f"       Action space size: {action_manager.get_action_space_size()}")
-    print(f"       Available directions: {action_manager.get_directions()}")
+    # print(f"       Available directions: {action_manager.get_directions()}")
     print(f"       Available base actions: {action_manager.get_base_actions()}")
     
     # Test reward manager
@@ -163,17 +164,31 @@ def test_blood_and_rigidity_location():
     try:
         while True:
             # Get blood window and counts
+            state = obs_manager.grab_screen(WINDOW_SIZE)
+
+            # state_bgr = cv2.cvtColor(state, cv2.COLOR_BGRA2BGR)  # Convert from BGRA to BGR (remove alpha channel)
+            # state_resized = cv2.resize(state_bgr, (TRAIN_WIDTH, TRAIN_HEIGHT))
+            
+            # # Reshape and transpose for PyTorch (C, H, W) format
+            # screen_processed = np.array(screen_resized).reshape(-1, self.height, self.width, 3)[0]
+            # screen_processed = np.transpose(screen_processed, (2, 0, 1))  # Convert from (H, W, C) to (C, H, W)
+
             blood_window_gray = obs_manager.get_blood_window()
             self_blood, boss_blood = obs_manager.get_blood_counts()
             rigidity_window_gray = obs_manager.get_rigidity_window()
-            self_rigidity, boss_rigidity = obs_manager.get_rigidity_counts()
+            # self_rigidity, boss_rigidity = obs_manager.get_rigidity_counts()
+            boss_rigidity = obs_manager.get_rigidity_counts()
             
             # Display the blood window
-            cv2.imshow('Blood Detection Test', blood_window_gray)
-            cv2.imshow('Rigidity Detection Test', rigidity_window_gray)
+            cv2.imshow('Screen', state)
+            # cv2.imshow('Screen BGR', state_bgr)
+            # cv2.imshow('Screen Resized', state_resized)
+            # cv2.imshow('Blood Detection Test', blood_window_gray)
+            # cv2.imshow('Rigidity Detection Test', rigidity_window_gray)
             
             # Print blood counts
-            print(f"[INFO] Self blood: {self_blood}, Boss blood: {boss_blood}, Self rigidity: {self_rigidity}, Boss rigidity: {boss_rigidity}")
+            # print(f"[INFO] Self blood: {self_blood}, Boss blood: {boss_blood}, Self rigidity: {self_rigidity}, Boss rigidity: {boss_rigidity}")
+            print(f"[INFO] Self blood: {self_blood}, Boss blood: {boss_blood}, Boss rigidity: {boss_rigidity}")
             print(f"[INFO] Loop took {time.time() - last_time:.3f} seconds")
             last_time = time.time()
             
@@ -314,8 +329,8 @@ if __name__ == "__main__":
     print("====================")
     
     # choice = input("Test (1) Full environment or (2) Individual components or (3) Blood and Rigidity location or (4) Lock checking? Enter 1, 2, 3, or 4: ")
-    choice = input("Test (1) Full environment or (2) Individual components or (3) Blood and Rigidity location or (4) Combined Actions? Enter 1, 2, 3, or 4: ")
-    # choice = input("Test (1) Full environment or (2) Individual components or (3) Blood and Rigidity location? Enter 1, 2, or 3: ")
+    # choice = input("Test (1) Full environment or (2) Individual components or (3) Blood and Rigidity location or (4) Combined Actions? Enter 1, 2, 3, or 4: ")
+    choice = input("Test (1) Full environment or (2) Individual components or (3) Blood and Rigidity location? Enter 1, 2, or 3: ")
     if choice == "1":
         test_environment()
     elif choice == "2":
@@ -325,8 +340,8 @@ if __name__ == "__main__":
     # elif choice == "4":
     #     controller = GameController()
     #     test_complete_lock_checking(controller)
-    elif choice == "4":
-        test_combined_actions()
+    # elif choice == "4":
+    #     test_combined_actions()
     else:
         print("Invalid choice. Testing individual components by default.")
         test_individual_components() 

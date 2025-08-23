@@ -13,7 +13,8 @@ class RewardManager:
         self.stop_consecutive_damage = 0  # Prevents consecutive frame damage calculation
         self.emergency_break_count = 0    # Emergency break counter
     
-    def calculate_reward(self, boss_blood, next_boss_blood, self_blood, next_self_blood, self_rigidity, next_self_rigidity, boss_rigidity, next_boss_rigidity):
+    # def calculate_reward(self, boss_blood, next_boss_blood, self_blood, next_self_blood, self_rigidity, next_self_rigidity, boss_rigidity, next_boss_rigidity):
+    def calculate_reward(self, boss_blood, next_boss_blood, self_blood, next_self_blood, boss_rigidity, next_boss_rigidity):    
         """
         Calculate reward based on blood changes and determine if episode is done
         
@@ -54,7 +55,7 @@ class RewardManager:
         else:
             self_blood_reward = 0
             boss_blood_reward = 0
-            self_rigidity_reward = 0
+            # self_rigidity_reward = 0
             boss_rigidity_reward = 0
             
             # Self damage penalty (prevent consecutive damage calculation)
@@ -69,19 +70,21 @@ class RewardManager:
             if boss_blood - next_boss_blood >= BOSS_DAMAGE_THRESHOLD:
                 boss_blood_reward = BOSS_DAMAGE_REWARD
             
-            # Self rigidity penalty (prevent consecutive rigidity calculation)
-            if next_self_rigidity - self_rigidity >= SELF_RIGIDITY_DAMAGE_THRESHOLD:
-                if self.stop_consecutive_damage == 0:
-                    self_rigidity_reward = SELF_RIGIDITY_PENALTY
-                    self.stop_consecutive_damage = 1
-            else:
-                self.stop_consecutive_damage = 0
+            # # Self rigidity penalty (prevent consecutive rigidity calculation)
+            # if next_self_rigidity - self_rigidity >= SELF_RIGIDITY_DAMAGE_THRESHOLD:
+            #     if self.stop_consecutive_damage == 0:
+            #         self_rigidity_reward = SELF_RIGIDITY_PENALTY
+            #         self.stop_consecutive_damage = 1
+            # else:
+            #     self.stop_consecutive_damage = 0
             
             # Boss rigidity reward
             if next_boss_rigidity - boss_rigidity >= BOSS_RIGIDITY_DAMAGE_THRESHOLD:
                 boss_rigidity_reward = BOSS_RIGIDITY_REWARD
             
-            total_reward = self_blood_reward + boss_blood_reward + self_rigidity_reward + boss_rigidity_reward
+            # total_reward = self_blood_reward + boss_blood_reward + self_rigidity_reward + boss_rigidity_reward
+            total_reward = self_blood_reward + boss_blood_reward + boss_rigidity_reward
+
             if total_reward == 0:
                 total_reward = IDLE_PENALTY
             self.emergency_break_count = 0  # Reset emergency break counter

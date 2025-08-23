@@ -58,14 +58,18 @@ class ObservationManager:
         Capture and preprocess the main game screen
         Returns: Preprocessed screen as numpy array (C, H, W) format for PyTorch
         """
-        # Capture screen and convert to grayscale
-        screen_gray = cv2.cvtColor(self.grab_screen(self.window_size), cv2.COLOR_BGR2GRAY)
+        # # Capture screen and convert to grayscale
+        # screen_gray = cv2.cvtColor(self.grab_screen(self.window_size), cv2.COLOR_BGR2GRAY)
         
-        # Resize to target dimensions
-        screen_resized = cv2.resize(screen_gray, (self.width, self.height))
+        # # Resize to target dimensions
+        # screen_resized = cv2.resize(screen_gray, (self.width, self.height))
+
+        screen= self.grab_screen(self.window_size)
+        screen_bgr = cv2.cvtColor(screen, cv2.COLOR_BGRA2BGR)  # Convert from BGRA to BGR (remove alpha channel)
+        screen_resized = cv2.resize(screen_bgr, (self.width, self.height))
         
         # Reshape and transpose for PyTorch (C, H, W) format
-        screen_processed = np.array(screen_resized).reshape(-1, self.height, self.width, 1)[0]
+        screen_processed = np.array(screen_resized).reshape(-1, self.height, self.width, 3)[0]
         screen_processed = np.transpose(screen_processed, (2, 0, 1))  # Convert from (H, W, C) to (C, H, W)
         
         return screen_processed
@@ -152,7 +156,7 @@ class ObservationManager:
         Returns: Tuple of (self_rigidity, boss_rigidity)
         """
         rigidity_window_gray = self.get_rigidity_window()
-        self_rigidity = self.count_self_rigidity(rigidity_window_gray)
+        # self_rigidity = self.count_self_rigidity(rigidity_window_gray)
         boss_rigidity = self.count_boss_rigidity(rigidity_window_gray)
         # if boss_rigidity - self.last_boss_rigidity > 100:
         #     cv2.imwrite("last_rigidity_window_gray.png", self.last_rigidity_window_gray)
@@ -160,4 +164,5 @@ class ObservationManager:
         #     sys.exit()
         # self.last_boss_rigidity = boss_rigidity
         # self.last_rigidity_window_gray = rigidity_window_gray
-        return self_rigidity, boss_rigidity
+        # return self_rigidity, boss_rigidity
+        return boss_rigidity

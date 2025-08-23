@@ -84,7 +84,7 @@ class DQNNetwork(nn.Module):
 class DQN():
     def __init__(self, observation_width, observation_height, action_space, model_file, log_file, specific_model=None, use_latest=False):
         # Device configuration
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         print(f"[INFO] Using device: {self.device}")
         
         # the state is the input vector of network
@@ -132,7 +132,6 @@ class DQN():
     def _get_model_path(self, specific_model, use_latest):
         """Get the model path based on parameters"""
         if specific_model:
-            # If specific model is provided, use it
             if os.path.exists(specific_model):
                 print(f"[INFO] Using specified model: {specific_model}")
                 return specific_model
@@ -141,7 +140,6 @@ class DQN():
                 return os.path.join(self.current_session_dir, "episode_0000.pth")
         
         elif use_latest:
-            # Find the latest model with highest episode number
             latest_model = self._find_latest_model()
             if latest_model:
                 print(f"[INFO] Using latest model: {latest_model}")
@@ -151,13 +149,11 @@ class DQN():
                 return os.path.join(self.current_session_dir, "episode_0000.pth")
         
         else:
-            # Default: start a new model
             print("[INFO] Starting new model")
             return os.path.join(self.current_session_dir, "episode_0000.pth")
     
     def _find_latest_model(self):
         """Find the latest model from the most recent training session"""
-        # Get all timestamp directories
         if not os.path.exists(self.model_file):
             return None
         
@@ -165,23 +161,19 @@ class DQN():
         for item in os.listdir(self.model_file):
             item_path = os.path.join(self.model_file, item)
             if os.path.isdir(item_path):
-                # Check if directory name matches timestamp format (YYYYMMDD_HHMMSS)
                 if re.match(r'\d{8}_\d{6}', item):
                     timestamp_dirs.append(item)
         
         if not timestamp_dirs:
             return None
         
-        # Sort timestamp directories (most recent first)
         timestamp_dirs.sort(reverse=True)
         
-        # Find the latest model in the most recent session
         dir_path = os.path.join(self.model_file, timestamp_dirs[1])
         pattern = os.path.join(dir_path, "episode_*.pth")
         model_files = glob.glob(pattern)
         
         if model_files:
-            # Extract episode numbers and find the highest in this session
             latest_episode = -1
             latest_file = None
             
@@ -210,7 +202,6 @@ class DQN():
         else:
             print("[INFO] Model doesn't exist, creating new one")
 
-    # this is the function that use the network output the action
     def Choose_Action(self, state):
         # Convert state to tensor
         state_tensor = torch.FloatTensor(state).unsqueeze(0).to(self.device)

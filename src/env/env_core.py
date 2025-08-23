@@ -28,7 +28,7 @@ class SekiroEnv:
         self.current_state = None
         self.self_blood = 0
         self.boss_blood = 0
-        self.self_rigidity = 0
+        # self.self_rigidity = 0
         self.boss_rigidity = 0
         self.step_count = 0
         self.total_reward = 0
@@ -54,9 +54,30 @@ class SekiroEnv:
         # Get initial state
         self.current_state = self.observation_manager.get_screen_state()
         self.self_blood, self.boss_blood = self.observation_manager.get_blood_counts()
-        self.self_rigidity, self.boss_rigidity = self.observation_manager.get_rigidity_counts()
+        # self.self_rigidity, self.boss_rigidity = self.observation_manager.get_rigidity_counts()
+        self.boss_rigidity = self.observation_manager.get_rigidity_counts()
         
         return self.current_state
+    
+    def _get_action_wait_time(self, action):
+        """Get expected wait time based on action type"""
+        # direction_index, action_index = self.action_manager._decode_action(action)
+        
+        # base_action = self.action_manager.actions[action_index]
+
+        base_action = self.action_manager.actions[action]
+        
+        # Different actions have different typical response times
+        action_timings = {
+            'attack': 0.5,
+            'defense': 0.2,
+            'dodge': 0.6,
+            'jump': 0.4,
+            'nothing': 0.1,
+            'forward': 0.2
+        }
+        
+        return action_timings.get(base_action, 0.2)
     
     def step(self, action):
         """
@@ -71,28 +92,36 @@ class SekiroEnv:
         # Execute action
         self.action_manager.execute_action(action)
 
-        time.sleep(0.6)
+        base_wait = self._get_action_wait_time(action)
+        time.sleep(base_wait)
 
         # Get next state
         next_state = self.observation_manager.get_screen_state()
         next_self_blood, next_boss_blood = self.observation_manager.get_blood_counts()
-        next_self_rigidity, next_boss_rigidity = self.observation_manager.get_rigidity_counts()
+        # next_self_rigidity, next_boss_rigidity = self.observation_manager.get_rigidity_counts()
+        next_boss_rigidity = self.observation_manager.get_rigidity_counts()
         
         # Calculate reward
         reward, done, emergency_break = self.reward_manager.calculate_reward(
             self.boss_blood, next_boss_blood,
             self.self_blood, next_self_blood,
-            self.self_rigidity, next_self_rigidity,
+            # self.self_rigidity, next_self_rigidity,
             self.boss_rigidity, next_boss_rigidity
         )
 
-        print(f"[INFO] action: {action}, self_blood_change: {next_self_blood - self.self_blood}, boss_blood_change: {next_boss_blood - self.boss_blood}, self_rigidity_change: {next_self_rigidity - self.self_rigidity}, boss_rigidity_change: {next_boss_rigidity - self.boss_rigidity}, reward: {reward}")
+        action_name = self.action_manager.get_action_description(action)
+        self_blood_change = next_self_blood - self.self_blood
+        boss_blood_change = next_boss_blood - self.boss_blood
+        # self_rigidity_change = next_self_rigidity - self.self_rigidity
+        boss_rigidity_change = next_boss_rigidity - self.boss_rigidity
+        # print(f"[INFO] action: {action_name}, self_blood_change: {self_blood_change}, boss_blood_change: {boss_blood_change}, self_rigidity_change: {self_rigidity_change}, boss_rigidity_change: {boss_rigidity_change}, reward: {reward}")
+        print(f"[INFO] action: {action_name}, self_blood_change: {self_blood_change}, boss_blood_change: {boss_blood_change}, boss_rigidity_change: {boss_rigidity_change}, reward: {reward}")
 
         # Update state
         self.current_state = next_state
         self.self_blood = next_self_blood
         self.boss_blood = next_boss_blood
-        self.self_rigidity = next_self_rigidity
+        # self.self_rigidity = next_self_rigidity
         self.boss_rigidity = next_boss_rigidity
         self.step_count += 1
         self.total_reward += reward
@@ -101,7 +130,7 @@ class SekiroEnv:
         info = {
             'self_blood': self.self_blood,
             'boss_blood': self.boss_blood,
-            'self_rigidity': self.self_rigidity,
+            # 'self_rigidity': self.self_rigidity,
             'boss_rigidity': self.boss_rigidity,
             'step_count': self.step_count,
             'total_reward': self.total_reward,
