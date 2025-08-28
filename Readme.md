@@ -30,7 +30,7 @@ This project implements reinforcement learning agents that can learn to play Sek
 1. **Clone the repository:**
 ```bash
 git clone https://github.com/tkgaolol/RL_sekiro.git
-cd DQN_play_sekiro
+cd RL_sekiro
 ```
 
 2. **Install dependencies:**
