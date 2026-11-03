@@ -1,8 +1,9 @@
+from src.config import ACTION_NAMES
+from src.algorithm.ppo.fusion import ActorNetwork, CriticNetwork, model_spec
+from src.observation_input import observation_spec, validate_observation_spec
 import torch
-import torch.nn as nn
 import torch.optim as optim
 import torch.nn.functional as F
-from torch.distributions import Categorical
 import numpy as np
 import os
 import glob
@@ -15,216 +16,23 @@ GAMMA = 0.99  # Discount factor
 GAE_LAMBDA = 0.90  # GAE lambda for advantage estimation
 CLIP_EPSILON = 0.1  # PPO clipping parameter
 ACTOR_LEARNING_RATE = 1e-5  # Learning rate
-CRITIC_LEARNING_RATE = 1e-2  # Learning ratet
-VALUE_LOSS_COEF = 0.5  # Value loss coefficient
+CRITIC_LEARNING_RATE = 1e-4
+CRITIC_IMAGE_LEARNING_RATE = 1e-5
+REWARD_SCALE = .01  # Learning units only; environment rewards/logs keep their original scale.
+
+
+def training_spec():
+    return {'version': 2, 'reward_scale': REWARD_SCALE, 'critic_loss': 'mse',
+            'critic_lr': CRITIC_LEARNING_RATE, 'critic_image_lr': CRITIC_IMAGE_LEARNING_RATE}
 ENTROPY_COEF = 0.01  # Entropy coefficient for exploration
 MAX_GRAD_NORM = 0.5  # Gradient clipping
 PPO_EPOCHS = 5  # Number of PPO epochs per batch
-BATCH_SIZE = 64  # Mini-batch size for PPO updates
+BATCH_SIZE = 8  # Mini-batch size for PPO updates
 BUFFER_SIZE = 64  # Experience buffer size before update
 
 # Gradient monitoring thresholds
 GRADIENT_EXPLOSION_THRESHOLD = 10.0  # Consider gradients explosive if norm > this
 GRADIENT_VANISHING_THRESHOLD = 1e-6  # Consider gradients vanishing if norm < this
-
-class ActorNetwork(nn.Module):
-    """Policy network (Actor) for PPO"""
-    def __init__(self, observation_width, observation_height, action_space):
-        super(ActorNetwork, self).__init__()
-        self.action_dim = action_space
-        
-        # Convolutional feature extractor
-        # self.features_layers = nn.Sequential(
-        #     nn.Conv2d(3, 32, kernel_size=5, padding=2),
-        #     nn.ReLU(),
-        #     nn.MaxPool2d(2, 2),
-        #     nn.Conv2d(32, 64, kernel_size=5, padding=2),
-        #     nn.ReLU(),
-        #     nn.MaxPool2d(2, 2),
-        #     nn.Flatten()
-        # )
-
-        self.features_layers = nn.Sequential(
-            nn.Conv2d(3, 32, kernel_size=8, stride=4),
-            nn.ReLU(),
-            nn.Conv2d(32, 64, kernel_size=4, stride=2),
-            nn.ReLU(),
-            nn.Conv2d(64, 64, kernel_size=3, stride=1),
-            nn.ReLU(),
-            nn.Flatten()
-        )
-
-        # Calculate feature size
-        with torch.no_grad():
-            dummy_input = torch.zeros(1, 3, observation_height, observation_width)
-            feature_size = self.features_layers(dummy_input).shape[1]
-        
-        # Policy head
-        # self.policy_head = nn.Sequential(
-        #     nn.Linear(feature_size, 512),
-        #     nn.ReLU(),
-        #     nn.Linear(512, 256),
-        #     nn.ReLU(),
-        #     nn.Linear(256, action_space)
-        # )
-
-        self.policy_head = nn.Sequential(
-            nn.Linear(feature_size, 512),
-            nn.LayerNorm(512),
-            nn.ReLU(),
-            nn.Linear(512, 256),
-            nn.LayerNorm(256),
-            nn.ReLU(),
-            nn.Linear(256, action_space)
-        )
-
-        self.apply(self.init_weights)
-        
-        # # Convolutional layers
-        # self.features_layers = nn.Sequential(
-        #     nn.Conv2d(3, 96, kernel_size=11, stride=4, padding=1), nn.ReLU(),
-        #     nn.MaxPool2d(kernel_size=3, stride=2),
-        #     nn.Conv2d(96, 256, kernel_size=5, padding=2), nn.ReLU(),
-        #     nn.MaxPool2d(kernel_size=3, stride=2),
-        #     nn.Conv2d(256, 384, kernel_size=3, padding=1), nn.ReLU(),
-        #     nn.Conv2d(384, 384, kernel_size=3, padding=1), nn.ReLU(),
-        #     nn.Conv2d(384, 256, kernel_size=3, padding=1), nn.ReLU(),
-        #     nn.MaxPool2d(kernel_size=3, stride=2),
-        #     nn.Flatten()
-        # )
-        
-        # # Calculate feature size dynamically
-        # with torch.no_grad():
-        #     dummy_input = torch.zeros(1, 3, observation_height, observation_width)
-        #     feature_size = self.features_layers(dummy_input).shape[1]
-        
-        # # Fully connected layers
-        # self.policy_head = nn.Sequential(
-        #     nn.Linear(feature_size, 4096), nn.ReLU(),
-        #     # nn.Dropout(p=0.5),
-        #     nn.Linear(4096, 4096), nn.ReLU(),
-        #     # nn.Dropout(p=0.5),
-        #     nn.Linear(4096, self.action_dim)
-        # )
-    
-    def init_weights(self, m):
-        if isinstance(m, nn.Linear):
-            nn.init.orthogonal_(m.weight, gain=nn.init.calculate_gain('relu'))
-            nn.init.constant_(m.bias, 0)
-        elif isinstance(m, nn.Conv2d):
-            nn.init.kaiming_normal_(m.weight, mode='fan_out', nonlinearity='relu')
-
-        
-    def forward(self, x):
-        x = self.features_layers(x)
-        return self.policy_head(x)
-    
-    def get_action_and_log_prob(self, state):
-        """Get action and log probability for given state"""
-        logits = self.forward(state)
-        probs = F.softmax(logits, dim=-1)
-        dist = Categorical(probs)
-        action = dist.sample()
-        log_prob = dist.log_prob(action)
-        return action, log_prob
-    
-    def get_log_prob(self, state, action):
-        """Get log probability of action for given state"""
-        logits = self.forward(state)
-        probs = F.softmax(logits, dim=-1)
-        dist = Categorical(probs)
-        return dist.log_prob(action)
-
-class CriticNetwork(nn.Module):
-    """Value network (Critic) for PPO"""
-    def __init__(self, observation_width, observation_height):
-        super(CriticNetwork, self).__init__()
-        
-        # Convolutional feature extractor
-        # self.features_layers = nn.Sequential(
-        #     nn.Conv2d(3, 32, kernel_size=5, padding=2),
-        #     nn.ReLU(),
-        #     nn.MaxPool2d(2, 2),
-        #     nn.Conv2d(32, 64, kernel_size=5, padding=2),
-        #     nn.ReLU(),
-        #     nn.MaxPool2d(2, 2),
-        #     nn.Flatten()
-        # )
-
-        self.features_layers = nn.Sequential(
-            nn.Conv2d(3, 32, kernel_size=8, stride=4),
-            nn.ReLU(),
-            nn.Conv2d(32, 64, kernel_size=4, stride=2),
-            nn.ReLU(),
-            nn.Conv2d(64, 64, kernel_size=3, stride=1),
-            nn.ReLU(),
-            nn.Flatten()
-        )
-
-        # Calculate feature size
-        with torch.no_grad():
-            dummy_input = torch.zeros(1, 3, observation_height, observation_width)
-            feature_size = self.features_layers(dummy_input).shape[1]
-        
-        # Policy head
-        # self.policy_head = nn.Sequential(
-        #     nn.Linear(feature_size, 512),
-        #     nn.ReLU(),
-        #     nn.Linear(512, 256),
-        #     nn.ReLU(),
-        #     nn.Linear(256, 1)
-        # )
-
-        self.policy_head = nn.Sequential(
-            nn.Linear(feature_size, 512),
-            nn.LayerNorm(512),
-            nn.ReLU(),
-            nn.Linear(512, 256),
-            nn.LayerNorm(256),
-            nn.ReLU(),
-            nn.Linear(256, 1)
-        )
-
-        self.apply(self.init_weights)
-
-        # # Convolutional layers
-        # self.features_layers = nn.Sequential(
-        #     nn.Conv2d(3, 96, kernel_size=11, stride=4, padding=1), nn.ReLU(),
-        #     nn.MaxPool2d(kernel_size=3, stride=2),
-        #     nn.Conv2d(96, 256, kernel_size=5, padding=2), nn.ReLU(),
-        #     nn.MaxPool2d(kernel_size=3, stride=2),
-        #     nn.Conv2d(256, 384, kernel_size=3, padding=1), nn.ReLU(),
-        #     nn.Conv2d(384, 384, kernel_size=3, padding=1), nn.ReLU(),
-        #     nn.Conv2d(384, 256, kernel_size=3, padding=1), nn.ReLU(),
-        #     nn.MaxPool2d(kernel_size=3, stride=2),
-        #     nn.Flatten()
-        # )
-        
-        # # Calculate feature size dynamically
-        # with torch.no_grad():
-        #     dummy_input = torch.zeros(1, 3, observation_height, observation_width)
-        #     feature_size = self.features_layers(dummy_input).shape[1]
-        
-        # # Fully connected layers
-        # self.policy_head = nn.Sequential(
-        #     nn.Linear(feature_size, 4096), nn.ReLU(),
-        #     # nn.Dropout(p=0.5),
-        #     nn.Linear(4096, 4096), nn.ReLU(),
-        #     # nn.Dropout(p=0.5),
-        #     nn.Linear(4096, 1)
-        # )
-    
-    def init_weights(self, m):
-        if isinstance(m, nn.Linear):
-            nn.init.orthogonal_(m.weight, gain=nn.init.calculate_gain('relu'))
-            nn.init.constant_(m.bias, 0)
-        elif isinstance(m, nn.Conv2d):
-            nn.init.kaiming_normal_(m.weight, mode='fan_out', nonlinearity='relu')
-
-        
-    def forward(self, x):
-        x = self.features_layers(x)
-        return self.policy_head(x).squeeze(-1)
 
 class PPOBuffer:
     """Experience buffer for PPO (on-policy)"""
@@ -236,6 +44,7 @@ class PPOBuffer:
         
         # Initialize buffers
         self.states = torch.zeros((size,) + observation_shape, dtype=torch.float32)
+        self.poses = torch.zeros((size, 74), dtype=torch.float32)
         self.actions = torch.zeros(size, dtype=torch.long)
         self.rewards = torch.zeros(size, dtype=torch.float32)
         self.values = torch.zeros(size, dtype=torch.float32)
@@ -248,7 +57,10 @@ class PPOBuffer:
         """Store a single step of experience"""
         if self.full:
             raise RuntimeError("Buffer is full")
-        self.states[self.ptr] = torch.FloatTensor(state).to(self.device)
+        if isinstance(state, dict):
+            self.poses[self.ptr] = torch.as_tensor(state['pose'], dtype=torch.float32)
+            state = state['image']
+        self.states[self.ptr] = torch.as_tensor(state, dtype=torch.float32)
         self.actions[self.ptr] = action
         self.rewards[self.ptr] = reward
         self.values[self.ptr] = value
@@ -279,10 +91,10 @@ class PPOBuffer:
             else:
                 next_value = values[t + 1]
             
+            next_not_done = 1.0 - dones[t].float()
             delta = rewards[t] + GAMMA * next_value * next_not_done  - values[t]
             gae = delta + GAMMA * GAE_LAMBDA * next_not_done  * gae
             advantages[t] = gae
-            next_not_done = 1.0 - dones[t].float()
         
         # Compute returns
         returns = advantages + values[:-1]
@@ -300,6 +112,7 @@ class PPOBuffer:
         
         return {
             'states': self.states[:size].to(self.device),
+            'poses': self.poses[:size].to(self.device),
             'actions': self.actions[:size].to(self.device),
             'log_probs': self.log_probs[:size].to(self.device),
             'advantages': self.advantages[:size].to(self.device),
@@ -314,7 +127,7 @@ class PPOBuffer:
 
 class PPO:
     """Proximal Policy Optimization Agent"""
-    def __init__(self, observation_width, observation_height, action_space, model_file, log_file, specific_model=None, use_latest=False):
+    def __init__(self, observation_width, observation_height, action_space, model_file, log_file, specific_model=None, use_latest=False, image_encoder='resnet', pretrained=True):
         # Device configuration
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         print(f"[INFO] Using device: {self.device}")
@@ -325,13 +138,19 @@ class PPO:
         self.action_dim = action_space
         self.observation_shape = (3, observation_height, observation_width)
         
+        self.image_encoder = image_encoder
+        self.model_spec = model_spec(image_encoder)
+        pretrained = pretrained and not (specific_model or use_latest)
         # Create networks
-        self.actor = ActorNetwork(observation_width, observation_height, action_space).to(self.device)
-        self.critic = CriticNetwork(observation_width, observation_height).to(self.device)
+        self.actor = ActorNetwork(observation_width, observation_height, action_space, image_encoder, pretrained).to(self.device)
+        self.critic = CriticNetwork(observation_width, observation_height, image_encoder, pretrained).to(self.device)
         
         # Optimizers
         self.actor_optimizer = optim.Adam(self.actor.parameters(), lr=ACTOR_LEARNING_RATE)
-        self.critic_optimizer = optim.Adam(self.critic.parameters(), lr=CRITIC_LEARNING_RATE)
+        self.critic_optimizer = optim.Adam([
+            {'params': self.critic.image.parameters(), 'lr': CRITIC_IMAGE_LEARNING_RATE},
+            {'params': [p for n, p in self.critic.named_parameters() if not n.startswith('image.')],
+             'lr': CRITIC_LEARNING_RATE}])
         
         # Experience buffer
         self.buffer = PPOBuffer(BUFFER_SIZE, self.observation_shape, self.device)
@@ -341,7 +160,7 @@ class PPO:
         self.log_file = log_file
         
         # Create time-based model directory
-        self.session_time = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.session_time = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         self.current_session_dir = os.path.join(model_file, self.session_time)
         os.makedirs(self.current_session_dir, exist_ok=True)
         
@@ -351,13 +170,11 @@ class PPO:
         
         # Load model based on parameters
         self.model_path = self._get_model_path(specific_model, use_latest)
+        self.training_step = 0
         self._load_model()
         
         # Initialize tensorboard writer
         self.writer = SummaryWriter(self.current_log_dir)
-        
-        # Training step counter
-        self.training_step = 0
         
         # Gradient monitoring
         self.gradient_stats = {
@@ -374,8 +191,7 @@ class PPO:
                 print(f"[INFO] Using specified model: {specific_model}")
                 return specific_model
             else:
-                print(f"[WARNING] Specified model {specific_model} not found, starting new model")
-                return os.path.join(self.current_session_dir, "episode_0000.pth")
+                raise FileNotFoundError(specific_model)
         
         elif use_latest:
             latest_model = self._find_latest_model()
@@ -383,8 +199,7 @@ class PPO:
                 print(f"[INFO] Using latest model: {latest_model}")
                 return latest_model
             else:
-                print("[WARNING] No existing models found, starting new model")
-                return os.path.join(self.current_session_dir, "episode_0000.pth")
+                raise FileNotFoundError("No compatible session found; start without --latest")
         
         else:
             print("[INFO] Starting new model")
@@ -407,35 +222,35 @@ class PPO:
         
         timestamp_dirs.sort(reverse=True)
         
-        dir_path = os.path.join(self.model_file, timestamp_dirs[1])
-        pattern = os.path.join(dir_path, "episode_*.pth")
-        model_files = glob.glob(pattern)
-        
-        if model_files:
-            latest_episode = -1
-            latest_file = None
-            
-            for model_file in model_files:
-                match = re.search(r'episode_(\d+)\.pth', model_file)
-                if match:
-                    episode_num = int(match.group(1))
-                    if episode_num > latest_episode:
-                        latest_episode = episode_num
-                        latest_file = model_file
-            
-            if latest_file:
-                return latest_file
-        
+        for session in timestamp_dirs:
+            directory = os.path.join(self.model_file, session)
+            files = glob.glob(os.path.join(directory, "episode_*.pth"))
+            files = [f for f in files if re.search(r'episode_(\d+)\.pth$', f)]
+            if files:
+                return max(files, key=lambda f: int(re.search(r'episode_(\d+)\.pth$', f).group(1)))
+            latest = os.path.join(directory, 'latest_model.pth')
+            if os.path.isfile(latest):
+                return latest
         return None
-    
+
     def _load_model(self):
         """Load model if it exists"""
         if os.path.exists(self.model_path):
             print(f"[INFO] Model exists, loading model from {self.model_path}")
             checkpoint = torch.load(self.model_path, map_location=self.device)
+            validate_observation_spec(checkpoint, self.state_w, self.state_h)
+            if checkpoint.get('training_spec') != training_spec():
+                raise ValueError('Checkpoint reward/value training scale is incompatible; start a new run')
+            if checkpoint.get('model_spec') != self.model_spec:
+                raise ValueError('Checkpoint fusion/encoder specification is incompatible')
+            if tuple(checkpoint.get('action_names', ())) != tuple(ACTION_NAMES):
+                raise ValueError('Checkpoint action mapping is incompatible. Start a new seven-action training run without --latest/--model.')
             self.actor.load_state_dict(checkpoint['actor'])
             self.critic.load_state_dict(checkpoint['critic'])
             self.training_step = checkpoint.get('training_step', 0)
+            for name in ('actor_optimizer', 'critic_optimizer'):
+                if name in checkpoint:
+                    getattr(self, name).load_state_dict(checkpoint[name])
             print("[INFO] Model loaded successfully")
         else:
             print("[INFO] Model doesn't exist, creating new one")
@@ -456,7 +271,7 @@ class PPO:
         # Check actor gradients
         if actor_grad_norm > GRADIENT_EXPLOSION_THRESHOLD:
             self.gradient_stats['gradient_explosions'] += 1
-            print(f"[WARNING] Actor gradient explosion detected! Norm: {actor_grad_norm:.6f}")
+            # Record pre-clipping norm; summarize once per update.
             return "explosion"
         elif actor_grad_norm < GRADIENT_VANISHING_THRESHOLD:
             self.gradient_stats['gradient_vanishing'] += 1
@@ -466,7 +281,7 @@ class PPO:
         # Check critic gradients
         if critic_grad_norm > GRADIENT_EXPLOSION_THRESHOLD:
             self.gradient_stats['gradient_explosions'] += 1
-            print(f"[WARNING] Critic gradient explosion detected! Norm: {critic_grad_norm:.6f}")
+            # A large finite pre-clipping norm alone does not prove divergence.
             return "explosion"
         elif critic_grad_norm < GRADIENT_VANISHING_THRESHOLD:
             self.gradient_stats['gradient_vanishing'] += 1
@@ -493,10 +308,19 @@ class PPO:
                     dominant_action = probs.argmax().item()
                     print(f"[WARNING] Model seems stuck on action {dominant_action} (prob: {max_prob:.3f})")
     
+    def _state_tensor(self, state):
+        if isinstance(state, dict):
+            return {'image': torch.as_tensor(state['image'], device=self.device).float().unsqueeze(0) / 255.,
+                    'pose': torch.as_tensor(state['pose'], device=self.device).float().unsqueeze(0)}
+        return torch.as_tensor(state, device=self.device).float().unsqueeze(0) / 255.
+
+    def value(self, state):
+        with torch.no_grad():
+            return self.critic(self._state_tensor(state)).item()
+
     def choose_action(self, state):
         """Choose action using the current policy"""
-        state = state / 255.0
-        state_tensor = torch.FloatTensor(state).unsqueeze(0).to(self.device)
+        state_tensor = self._state_tensor(state)
         
         with torch.no_grad():
             action, log_prob = self.actor.get_action_and_log_prob(state_tensor)
@@ -506,7 +330,7 @@ class PPO:
     
     def store_experience(self, state, action, reward, value, log_prob, done):
         """Store experience in buffer"""
-        self.buffer.store(state, action, reward, value, log_prob, done)
+        self.buffer.store(state, action, reward * REWARD_SCALE, value, log_prob, done)
     
     def update(self):
         """Update networks using PPO algorithm"""
@@ -520,7 +344,7 @@ class PPO:
         
         # Normalize advantages
         advantages = data['advantages']
-        advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+        advantages = (advantages - advantages.mean()) / (advantages.std(unbiased=False) + 1e-8)
         
         # Clear GPU cache before starting updates
         if torch.cuda.is_available():
@@ -531,6 +355,7 @@ class PPO:
         total_value_loss = 0
         total_entropy = 0
         num_updates = 0
+        actor_norms, critic_norms, clipped_norms = [], [], []
         
         for epoch in range(PPO_EPOCHS):
             # Create mini-batches
@@ -542,7 +367,8 @@ class PPO:
                 
                 # Get batch data - ensure all tensors are on the same device
                 # batch_states = data['states'][batch_indices].detach()
-                batch_states = data['states'][batch_indices].detach() / 255.0
+                batch_states = {'image': data['states'][batch_indices].detach() / 255.0,
+                                'pose': data['poses'][batch_indices].detach()}
                 batch_actions = data['actions'][batch_indices].detach()
                 batch_old_log_probs = data['log_probs'][batch_indices].detach()
                 batch_advantages = advantages[batch_indices].detach()
@@ -569,16 +395,20 @@ class PPO:
                 # Value loss
                 value_loss = F.mse_loss(current_values, batch_returns)
                 
+                if not torch.isfinite(policy_loss) or not torch.isfinite(value_loss):
+                    raise RuntimeError('Non-finite PPO loss; update cancelled')
+
                 # Update actor
                 self.actor_optimizer.zero_grad()
                 policy_loss.backward(retain_graph=False)
                 
                 # Calculate gradient norm before clipping
                 actor_grad_norm = self._calculate_gradient_norm(self.actor)
+                actor_norms.append(actor_grad_norm)
                 self.gradient_stats['actor_grad_norms'].append(actor_grad_norm)
                 
                 # Clip gradients
-                torch.nn.utils.clip_grad_norm_(self.actor.parameters(), MAX_GRAD_NORM)
+                torch.nn.utils.clip_grad_norm_(self.actor.parameters(), MAX_GRAD_NORM, error_if_nonfinite=True)
                 self.actor_optimizer.step()
                 
                 # Update critic  
@@ -587,13 +417,15 @@ class PPO:
                 
                 # Calculate gradient norm before clipping
                 critic_grad_norm = self._calculate_gradient_norm(self.critic)
+                critic_norms.append(critic_grad_norm)
                 self.gradient_stats['critic_grad_norms'].append(critic_grad_norm)
                 
                 # Check gradient health
                 gradient_status = self._check_gradient_health(actor_grad_norm, critic_grad_norm)
                 
                 # Clip gradients
-                torch.nn.utils.clip_grad_norm_(self.critic.parameters(), MAX_GRAD_NORM)
+                torch.nn.utils.clip_grad_norm_(self.critic.parameters(), MAX_GRAD_NORM, error_if_nonfinite=True)
+                clipped_norms.append(self._calculate_gradient_norm(self.critic))
                 self.critic_optimizer.step()
                 
                 # Log action distribution to detect if stuck
@@ -628,13 +460,20 @@ class PPO:
             if self.training_step % 50 == 0:
                 self.print_gradient_stats()
             
-            self.log_training_metrics(
-                self.training_step,
-                avg_policy_loss,
-                avg_value_loss,
-                avg_entropy
-            )
         
+        self.last_update_metrics = {'policy_loss': total_policy_loss / num_updates,
+                                    'value_loss': total_value_loss / num_updates,
+                                    'entropy': total_entropy / num_updates,
+                                    'minibatches': num_updates,
+                                    'reward_scale': REWARD_SCALE,
+                                    'actor_grad_max_before_clip': max(actor_norms),
+                                    'critic_grad_max_before_clip': max(critic_norms),
+                                    'critic_grad_max_after_clip': max(clipped_norms)}
+        if max(critic_norms) > GRADIENT_EXPLOSION_THRESHOLD:
+            print(f"[WARNING] Critic pre-clip gradient max={max(critic_norms):.3f}; "
+                  f"post-clip max={max(clipped_norms):.3f}")
+        self.log_training_metrics(self.training_step, total_policy_loss / num_updates,
+                                  total_value_loss / num_updates, total_entropy / num_updates)
         # Clear buffer and final cleanup
         self.buffer.clear()
         
@@ -687,6 +526,10 @@ class PPO:
         model_path = os.path.join(self.current_session_dir, model_filename)
         
         checkpoint = {
+            'action_names': list(ACTION_NAMES),
+            'model_spec': self.model_spec,
+            'training_spec': training_spec(),
+            'observation_spec': observation_spec(self.state_w, self.state_h),
             'actor': self.actor.state_dict(),
             'critic': self.critic.state_dict(),
             'actor_optimizer': self.actor_optimizer.state_dict(),
@@ -784,8 +627,8 @@ class PPO:
     # For testing/evaluation (deterministic action)
     def action(self, state):
         """Get deterministic action for testing"""
-        state_tensor = torch.FloatTensor(state).unsqueeze(0).to(self.device)
+        state_tensor = self._state_tensor(state)
         with torch.no_grad():
             logits = self.actor(state_tensor)
             action = torch.argmax(logits, dim=-1)
-            return action.item() 
+            return action.item()

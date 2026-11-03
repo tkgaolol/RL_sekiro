@@ -14,7 +14,9 @@ if project_root not in sys.path:
 
 from src.env import SekiroEnv
 from src.config import *
-from ppo import PPO
+from src import config
+from src.algorithm.ppo.ppo import PPO
+from src.env.fusion_observation import FusionObservationManager
 
 
 def parse_args():
@@ -24,6 +26,7 @@ def parse_args():
                         help='Path to the model file to test')
     parser.add_argument('--episodes', type=int, default=5,
                         help='Number of episodes to test (default: 5)')
+    parser.add_argument('--encoder', choices=['resnet', 'cnn'], default='resnet')
     parser.add_argument('--render', action='store_true',
                         help='Enable visual rendering during testing')
     return parser.parse_args()
@@ -42,10 +45,12 @@ def main():
         return
     
     # Initialize PPO agent with specific model (disable training)
-    agent = PPO(WIDTH, HEIGHT, ACTION_SIZE, PPO_MODEL_PATH, PPO_LOG_PATH, args.model, use_latest=False)
+    agent = PPO(config.WIDTH, config.HEIGHT, ACTION_SIZE, PPO_MODEL_PATH, PPO_LOG_PATH, args.model, use_latest=False, image_encoder=args.encoder)
     
     # Initialize environment
-    env = SekiroEnv()
+    observer = FusionObservationManager(device='0' if agent.device.type == 'cuda' else 'cpu')
+    observer.warmup()
+    env = SekiroEnv(observation_manager=observer)
     
     print(f"[INFO] Testing model: {args.model}")
     print(f"[INFO] Number of test episodes: {args.episodes}")
@@ -133,6 +138,7 @@ def main():
         
         # Clean up
         env.close()
+        agent.close_writer()
         print("[INFO] Testing finished")
 
 
