@@ -1,5 +1,6 @@
 import ctypes
 import time
+from src import config
 
 SendInput = ctypes.windll.user32.SendInput
 
@@ -162,10 +163,11 @@ def ReleaseKey(hexKeyCode):
     
     
 def defense():
-    PressKey(dk["M"])
-    time.sleep(0.05)
-    ReleaseKey(dk["M"])
-    #time.sleep(0.1)
+    try:
+        PressKey(dk["M"])
+        time.sleep(config.DEFENSE_HOLD_SECONDS)
+    finally:
+        ReleaseKey(dk["M"])
     
 def attack():
     PressKey(dk["J"])
@@ -205,6 +207,29 @@ def dodge():#闪避
     ReleaseKey(dk["LSHIFT"])
     #time.sleep(0.1)
     
+def directional_dodge(direction):
+    """Hold the direction while pressing dodge, always releasing both keys."""
+    try:
+        PressKey(dk[direction])
+        PressKey(dk['LSHIFT'])
+        time.sleep(0.1)
+    finally:
+        ReleaseKey(dk['LSHIFT'])
+        ReleaseKey(dk[direction])
+
+
+def left_dodge():
+    directional_dodge('A')
+
+
+def right_dodge():
+    directional_dodge('D')
+
+
+def back_dodge():
+    directional_dodge('S')
+
+
 def lock_vision():
     PressKey(dk["Y"])
     time.sleep(0.3)
@@ -286,4 +311,3 @@ if __name__ == '__main__':
             time.sleep(1)
             dodge()
             time.sleep(1)
-        
