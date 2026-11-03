@@ -11,6 +11,7 @@ if project_root not in sys.path:
 
 from src.env import SekiroEnv
 from src.config import *
+from src import config
 from dqn import DQN
 
 def parse_args():
@@ -56,11 +57,11 @@ def main():
             print("[INFO] --latest flag specified, ignoring --model argument and using latest model")
         print("[INFO] Loading latest available model for testing")
         # Initialize DQN agent with use_latest=True
-        agent = DQN(WIDTH, HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, None, use_latest=True)
+        agent = DQN(config.WIDTH, config.HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, None, use_latest=True)
     else:
         print(f"[INFO] Loading specific model: {args.model}")
         # Initialize DQN agent with specific model
-        agent = DQN(WIDTH, HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, args.model, use_latest=False)
+        agent = DQN(config.WIDTH, config.HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, args.model, use_latest=False)
     
     # List models if requested
     if args.list_models:
@@ -112,7 +113,9 @@ def main():
                     continue
                 
                 # Choose action using DQN agent (no exploration if no_exploration is True)
-                action = agent.Choose_Action(state)
+                action = (agent.action(state) if args.no_exploration else
+                          (np.random.randint(agent.action_dim) if np.random.random() < agent.epsilon
+                           else agent.action(state)))
                 
                 # Take step in environment
                 next_state, reward, done, info = env.step(action)
@@ -137,7 +140,7 @@ def main():
             total_steps.append(episode_steps)
             
             # Determine win/loss (you may need to adjust this logic based on your reward system)
-            if info.get('boss_blood', 0) <= 0:  # Boss defeated
+            if info.get('terminal_reason') == 'boss_defeated':  # Boss defeated
                 wins += 1
                 result = "WIN"
             else:

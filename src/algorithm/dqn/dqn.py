@@ -1,3 +1,5 @@
+from src.config import ACTION_NAMES
+from src.observation_input import observation_spec, validate_observation_spec
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -36,7 +38,7 @@ class DQNNetwork(nn.Module):
         
         # alex net
         self.net = nn.Sequential(
-        nn.Conv2d(1, 96, kernel_size=11, stride=4, padding=1), nn.ReLU(),
+        nn.Conv2d(3, 96, kernel_size=11, stride=4, padding=1), nn.ReLU(),
         nn.MaxPool2d(kernel_size=3, stride=2),
         nn.Conv2d(96, 256, kernel_size=5, padding=2), nn.ReLU(),
         nn.MaxPool2d(kernel_size=3, stride=2),
@@ -45,7 +47,7 @@ class DQNNetwork(nn.Module):
         nn.Conv2d(384, 256, kernel_size=3, padding=1), nn.ReLU(),
         nn.MaxPool2d(kernel_size=3, stride=2),
         nn.Flatten(),
-        nn.Linear(2304, 4096), nn.ReLU(),
+        nn.Linear(self._flatten_size(observation_width, observation_height), 4096), nn.ReLU(),
         nn.Dropout(p=0.5),
         nn.Linear(4096, 4096), nn.ReLU(),
         nn.Dropout(p=0.5),
@@ -65,6 +67,17 @@ class DQNNetwork(nn.Module):
         # self.fc2 = nn.Linear(512, 256)
         # self.fc3 = nn.Linear(256, self.action_dim)
         
+    @staticmethod
+    def _flatten_size(width, height):
+        def spatial(n):
+            n = (n + 2 - 11) // 4 + 1
+            for _ in range(3):
+                n = (n - 3) // 2 + 1
+            if n <= 0:
+                raise ValueError('Observation too small for DQN convolution layers')
+            return n
+        return 256 * spatial(width) * spatial(height)
+
     def forward(self, x):
         # # Conv layers with ReLU and pooling
         # x = self.pool1(F.relu(self.conv1(x)))
@@ -169,43 +182,35 @@ class DQN():
         
         timestamp_dirs.sort(reverse=True)
         
-        dir_path = os.path.join(self.model_file, timestamp_dirs[1])
-        pattern = os.path.join(dir_path, "episode_*.pth")
-        model_files = glob.glob(pattern)
-        
-        if model_files:
-            latest_episode = -1
-            latest_file = None
-            
-            for model_file in model_files:
-                match = re.search(r'episode_(\d+)\.pth', model_file)
-                if match:
-                    episode_num = int(match.group(1))
-                    if episode_num > latest_episode:
-                        latest_episode = episode_num
-                        latest_file = model_file
-            
-            if latest_file:
-                return latest_file
-        
+        for session in timestamp_dirs:
+            directory = os.path.join(self.model_file, session)
+            files = glob.glob(os.path.join(directory, "episode_*.pth"))
+            files = [f for f in files if re.search(r'episode_(\d+)\.pth$', f)]
+            if files:
+                return max(files, key=lambda f: int(re.search(r'episode_(\d+)\.pth$', f).group(1)))
+            latest = os.path.join(directory, 'latest_model.pth')
+            if os.path.isfile(latest):
+                return latest
         return None
-    
+
     def _load_model(self):
         """Load model if it exists"""
         if os.path.exists(self.model_path):
             print(f"[INFO] Model exists, loading model from {self.model_path}")
             checkpoint = torch.load(self.model_path, map_location=self.device)
+            validate_observation_spec(checkpoint, self.state_w, self.state_h)
+            if tuple(checkpoint.get('action_names', ())) != tuple(ACTION_NAMES):
+                raise ValueError('Checkpoint action mapping is incompatible. Start a new seven-action training run without --latest/--model.')
             self.q_network.load_state_dict(checkpoint['q_network'])
             self.target_network.load_state_dict(checkpoint['target_network'])
             self.epsilon = checkpoint.get('epsilon', INITIAL_EPSILON)
+            if 'optimizer' in checkpoint:
+                self.optimizer.load_state_dict(checkpoint['optimizer'])
             print("[INFO] Model loaded successfully")
         else:
             print("[INFO] Model doesn't exist, creating new one")
 
     def Choose_Action(self, state):
-        # Convert state to tensor
-        state_tensor = torch.FloatTensor(state).unsqueeze(0).to(self.device)
-        
         # use epsilon greedy to get the action
         if random.random() <= self.epsilon:
             # if lower than epsilon, give a random value
@@ -214,9 +219,7 @@ class DQN():
         else:
             # if bigger than epsilon, give the argmax value
             self.epsilon = max(FINAL_EPSILON, self.epsilon - (INITIAL_EPSILON - FINAL_EPSILON) / 10000)
-            with torch.no_grad():
-                q_values = self.q_network(state_tensor)
-                return q_values.argmax().item()
+            return self.action(state)
 
     # this the function that store the data in replay memory
     def Store_Data(self, state, action, reward, next_state, done):
@@ -232,6 +235,8 @@ class DQN():
 
     # train the network, update the parameters of Q_value
     def Train_Network(self, BATCH_SIZE, num_step, current_reward=None):
+        self.q_network.train()
+        self.target_network.eval()
         # Step 1: obtain random minibatch from replay memory
         minibatch = random.sample(self.replay_buffer, BATCH_SIZE)
         
@@ -242,10 +247,10 @@ class DQN():
         done_batch = [data[4] for data in minibatch]
 
         # Convert to numpy arrays first, then to tensors for better performance
-        state_batch = torch.FloatTensor(np.array(state_batch)).to(self.device)
+        state_batch = torch.FloatTensor(np.array(state_batch)).to(self.device) / 255.0
         action_batch = torch.FloatTensor(np.array(action_batch)).to(self.device)
         reward_batch = torch.FloatTensor(np.array(reward_batch)).to(self.device)
-        next_state_batch = torch.FloatTensor(np.array(next_state_batch)).to(self.device)
+        next_state_batch = torch.FloatTensor(np.array(next_state_batch)).to(self.device) / 255.0
         done_batch = torch.BoolTensor(np.array(done_batch)).to(self.device)
 
         # Step 2: calculate TD target values
@@ -272,6 +277,7 @@ class DQN():
     def Update_Target_Network(self):
         # update target Q network
         self.target_network.load_state_dict(self.q_network.state_dict())
+        self.target_network.eval()
     
     # ==================== TENSORBOARD LOGGING METHODS ====================
     # Available metrics in TensorBoard:
@@ -310,10 +316,14 @@ class DQN():
 
     # use for test
     def action(self, state):
-        state_tensor = torch.FloatTensor(state).unsqueeze(0).to(self.device)
-        with torch.no_grad():
-            q_values = self.q_network(state_tensor)
-            return q_values.argmax().item()
+        state_tensor = torch.FloatTensor(state).unsqueeze(0).to(self.device) / 255.0
+        was_training = self.q_network.training
+        self.q_network.eval()
+        try:
+            with torch.no_grad():
+                return self.q_network(state_tensor).argmax().item()
+        finally:
+            self.q_network.train(was_training)
     
     def save_model(self, episode=None):
         """Save model with episode number and timestamp"""
@@ -325,6 +335,8 @@ class DQN():
         model_path = os.path.join(self.current_session_dir, model_filename)
         
         checkpoint = {
+            'action_names': list(ACTION_NAMES),
+            'observation_spec': observation_spec(self.state_w, self.state_h),
             'q_network': self.q_network.state_dict(),
             'target_network': self.target_network.state_dict(),
             'epsilon': self.epsilon,
@@ -359,4 +371,4 @@ class DQN():
         
     def close_writer(self):
         if self.writer:
-            self.writer.close() 
+            self.writer.close()

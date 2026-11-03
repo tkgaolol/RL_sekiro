@@ -15,6 +15,7 @@ if project_root not in sys.path:
 
 from src.env import SekiroEnv
 from src.config import *
+from src import config
 from dqn import DQN
 
 
@@ -51,15 +52,15 @@ def main():
             print("[INFO] --latest flag specified, ignoring --model argument and using latest model")
         print("[INFO] Will use latest available model")
         # Initialize DQN agent with use_latest=True
-        agent = DQN(WIDTH, HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, None, use_latest=True)
+        agent = DQN(config.WIDTH, config.HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, None, use_latest=True)
     elif args.model:
         print(f"[INFO] Will use specific model: {args.model}")
         # Initialize DQN agent with specific model
-        agent = DQN(WIDTH, HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, args.model, use_latest=False)
+        agent = DQN(config.WIDTH, config.HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, args.model, use_latest=False)
     else:
         print("[INFO] Will start training with a new model")
         # Initialize DQN agent with default behavior (new model)
-        agent = DQN(WIDTH, HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, None, use_latest=False)
+        agent = DQN(config.WIDTH, config.HEIGHT, ACTION_SIZE, model_path, DQN_LOG_PATH, None, use_latest=False)
     
     # List models if requested
     if args.list_models:
