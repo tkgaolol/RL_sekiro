@@ -66,7 +66,7 @@ class EncounterReset:
     """Alpha reset operations with dynamic maximum HP and fresh actor pointers.
 
     Assumes gameplay is running (Esc menu closed). Never blindly toggles Esc.
-    Reset moves both actors to separate configured positions; posture is unchanged.
+    Reset moves both actors to configured positions, fills HP and clears posture.
     """
     def __init__(self, reader, read_combat, writer_factory=ScopedMemoryAdapter,
                  clock=time.monotonic, sleep=time.sleep, protection_factory=None, camera_restore=None,
@@ -129,7 +129,19 @@ class EncounterReset:
             if flag not in (0, 1):
                 raise RuntimeError(f'Invalid lock flag after settling: {flag}')
             if flag == 0:
-                self._write({lock: 1}, lambda w: w.write_bool(lock, True))
+                try:
+                    self._write({lock: 1}, lambda w: w.write_bool(lock, True))
+                except RuntimeError as exc:
+                    write = self.writes[-1] if self.writes else {}
+                    # The game may clear a valid lock request before our immediate
+                    # readback. Let the bounded lock checks decide whether it stuck.
+                    if (not str(exc).startswith('Reset field readback did not match') or
+                            write.get('address') != hex(lock) or
+                            write.get('requested') != '01' or
+                            write.get('readback') != '00'):
+                        raise
+                    self._record('lock_request_cleared_before_readback', fresh,
+                                 attempt=attempt + 1, address=hex(lock))
             # Alpha's lockBoss checks after 10 ms. No teleport/HP writes in retries.
             self.sleep(.01)
             after = self._wait_state(deadline)
@@ -146,10 +158,66 @@ class EncounterReset:
                 return None
             if flag == 1:
                 return after
+            if attempt < 2:
+                self.sleep(.15)
         # Repeating the teleport will not fix camera/target acquisition.
         raise RuntimeError('Reset lock_not_acquired: actors are alive and stable, but '
                            'lock flag stayed 0 after 3 post-teleport attempts; '
                            'face the Boss and check lock-on range/camera. No episode started.')
+
+    def _release_lock_for_camera(self, expected, deadline):
+        """Confirm target lock is clear before the native camera request."""
+        for attempt in range(3):
+            if self.clock() >= deadline:
+                raise RuntimeError('Reset timed out during camera unlock')
+            fresh = self._wait_state(deadline)
+            if (self.identity(fresh) != self.identity(expected) or
+                    fresh['player']['hp'] <= 0 or fresh['boss']['hp'] <= 0):
+                raise RuntimeError('Actors changed or died during camera unlock; no episode started')
+            lock = self.reader._pointer(self.reader.base + 0x3d78058) + 0x2831
+            flag = self.reader.read(lock, 1)[0]
+            if flag not in (0, 1):
+                raise RuntimeError(f'Invalid lock flag before camera restore: {flag}')
+            if flag:
+                try:
+                    self._write({lock: 1}, lambda w: w.write_bool(lock, False))
+                except RuntimeError as exc:
+                    write = self.writes[-1] if self.writes else {}
+                    # The game may restore the lock before immediate readback.
+                    # Only a matching lock write may defer to the checks below.
+                    if (not str(exc).startswith('Reset field readback did not match') or
+                            write.get('address') != hex(lock) or
+                            write.get('requested') != '00' or
+                            write.get('readback') != '01'):
+                        raise
+                    self._record('unlock_request_reasserted_before_readback', fresh,
+                                 attempt=attempt + 1, address=hex(lock))
+            self.sleep(.01)
+            current_lock = self.reader._pointer(self.reader.base + 0x3d78058) + 0x2831
+            current_flag = self.reader.read(current_lock, 1)[0]
+            if current_flag not in (0, 1):
+                raise RuntimeError(f'Invalid lock flag after camera unlock: {current_flag}')
+            self._record('unlock_check', fresh, attempt=attempt + 1, lock_flag=current_flag)
+            if current_flag == 0:
+                return
+            if attempt < 2:
+                self.sleep(.15)
+        raise RuntimeError('Reset camera_unlock_not_acquired: lock flag stayed 1 after '
+                           '3 attempts; no camera request or episode started')
+
+    def _approach_boss(self, expected, deadline):
+        """Close the opening gap while reset protection is still active."""
+        from src.env import directkeys
+        for index in range(2):
+            if self.clock() >= deadline:
+                raise RuntimeError('Reset timed out during opening dodges')
+            directkeys.dodge()
+            self.sleep(.6)
+            self._record('opening_dodge_completed', dodge=index + 1, direction='neutral')
+        fresh = self._acquire_lock(expected, deadline)
+        if fresh is None:
+            raise RuntimeError('Actors changed or died during opening dodges; no episode started')
+        return fresh
 
     @staticmethod
     def identity(state):
@@ -212,7 +280,7 @@ class EncounterReset:
         with ExitStack() as scope:
             result = self._run(scope)
         if self.protection_started:
-            # Capture reward baseline after stealth is disabled, not while protected.
+            # Capture reward baseline after both trainer protections are disabled.
             fresh = self.read_combat()
             if self.identity(fresh) != self.identity(result):
                 raise RuntimeError('Actors changed while restoring trainer toggles')
@@ -234,7 +302,7 @@ class EncounterReset:
         state = self._wait_state(deadline)
         self._record('initial', state)
         # Every teleport needs protection, including the living reset after the
-        # training reset. Startup already adopted the user's active stealth.
+        # training reset. Startup already adopted both active protections.
         if self.protection_factory is not None and not self.protection_started:
             scope.enter_context(self.protection_factory(self._record))
             self.protection_started = True
@@ -316,7 +384,8 @@ class EncounterReset:
                 self._record('player_died_before_teleport', fresh, attempt=attempt + 1)
                 continue
             allowed = {coords: 12, boss_coords: 12,
-                       player_status + 0x130: 4, boss_status + 0x130: 4}
+                       player_status + 0x130: 4, boss_status + 0x130: 4,
+                       player_status + 0x148: 4, boss_status + 0x148: 4}
             self._record('teleport_targets', state, player_before=position, player_target=target,
                          boss_before=boss_position, boss_target=boss_target)
 
@@ -325,6 +394,9 @@ class EncounterReset:
                 writer.write_position(boss_coords, boss_target)
                 writer.write_int(player_status + 0x130, player['max_hp'])
                 writer.write_int(boss_status + 0x130, boss['max_hp'])
+                # Remaining endurance is stored here: maximum means an empty posture bar.
+                writer.write_int(player_status + 0x148, player['max_posture'])
+                writer.write_int(boss_status + 0x148, boss['max_posture'])
 
             self._write(allowed, apply, dynamic_positions=(coords, boss_coords))
             self._settle_positions(attempt + 1)
@@ -346,18 +418,14 @@ class EncounterReset:
             if after['player']['hp'] > 0 and after['boss']['hp'] > 0:
                 if self.camera_restore is not None:
                     # Release target tracking before submitting the native camera request.
-                    camera_lock = self.reader._pointer(self.reader.base + 0x3d78058) + 0x2831
-                    flag = self.reader.read(camera_lock, 1)[0]
-                    if flag not in (0, 1):
-                        raise RuntimeError('Invalid lock flag before camera restore')
-                    if flag:
-                        self._write({camera_lock: 1}, lambda w: w.write_bool(camera_lock, False))
+                    self._release_lock_for_camera(after, deadline)
                     self.sleep(.05)
                     self._record('camera_restore_started')
                     camera_result = self.camera_restore()
                     self._record('camera_restore_completed', result=camera_result)
                 locked = self._acquire_lock(after, deadline)
                 if locked is not None:
+                    locked = self._approach_boss(locked, deadline)
                     self._record('ready', locked)
                     return locked
             else:

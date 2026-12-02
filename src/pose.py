@@ -192,7 +192,9 @@ class YoloPose:
 
     def predict(self, image):
         result = self.model.predict(image, device=self.device, imgsz=self.imgsz,
-                                    conf=self.confidence, verbose=False)[0]
+                                    conf=self.confidence, verbose=False,
+                                    project=str(YOLO_WEIGHTS.parents[1]), name='.',
+                                    exist_ok=True, save=False, save_txt=False)[0]
         if result.keypoints is None or len(result.boxes) == 0:
             return []
         boxes = result.boxes.xyxy.cpu().numpy()

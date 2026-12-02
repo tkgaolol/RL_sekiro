@@ -56,7 +56,7 @@ def send_combo(keys):
 @contextmanager
 def reset_protection(record, send=send_combo, sleep=time.sleep, *, already_active=False):
     invisible = already_active
-    invincible = False  # Startup adopts stealth/hotkeys only; invincibility starts OFF.
+    invincible = already_active  # Startup adopts both trainer protections already ON.
     toggle_invisible = (0x6E,)  # VK_DECIMAL: numeric keypad '.', not keyboard period.
     toggle_invincible = (0x62,)  # VK_NUMPAD2: trainer invincibility / no hit detection.
 
@@ -67,31 +67,31 @@ def reset_protection(record, send=send_combo, sleep=time.sleep, *, already_activ
 
     try:
         if already_active:
-            _key_log('STARTUP: assume hotkeys ON, stealth ON, invincibility OFF; no hotkey/stealth toggle sent')
+            _key_log('STARTUP: assume hotkeys ON, stealth ON, invincibility ON; no activation toggle sent')
             record('trainer_existing_protection_adopted')
-        else:
+        if not already_active:
+            request(toggle_invincible, 'invincibility ON')
+            invincible = True
+            record('trainer_invincibility_on_requested')
+            sleep(.2)
             request(toggle_invisible, 'stealth ON')
             invisible = True
             record('trainer_stealth_on_requested')
             sleep(.2)
-        request(toggle_invincible, 'invincibility ON')
-        invincible = True
-        record('trainer_invincibility_on_requested')
-        sleep(.2)
         yield
     finally:
         errors = []
-        if invincible:
-            try:
-                request(toggle_invincible, 'invincibility OFF')
-                record('trainer_invincibility_off_requested')
-                sleep(.2)
-            except BaseException as exc:
-                errors.append(str(exc))
         if invisible:
             try:
                 request(toggle_invisible, 'stealth OFF')
                 record('trainer_stealth_off_requested')
+                sleep(.2)
+            except BaseException as exc:
+                errors.append(str(exc))
+        if invincible:
+            try:
+                request(toggle_invincible, 'invincibility OFF')
+                record('trainer_invincibility_off_requested')
                 sleep(.2)
             except BaseException as exc:
                 errors.append(str(exc))

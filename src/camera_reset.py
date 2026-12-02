@@ -30,7 +30,7 @@ def check_game_input():
     import win32api
     import win32gui
     from pathlib import Path
-    if win32api.GetAsyncKeyState(0x77) & 0x8001 or (Path(__file__).resolve().parents[1] / 'STOP_PPO').exists():
+    if win32api.GetAsyncKeyState(0x77) & 0x8001 or (Path(__file__).resolve().parents[1] / 'logs' / 'STOP_PPO').exists() or (Path(__file__).resolve().parents[1] / 'logs' / 'STOP_DQN').exists():
         raise KeyboardInterrupt('Camera reset cancelled')
     handle = win32gui.FindWindow(None, 'Sekiro')
     if not handle or win32gui.IsIconic(handle) or win32gui.GetForegroundWindow() != handle:

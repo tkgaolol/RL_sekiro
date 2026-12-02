@@ -54,9 +54,13 @@ class FusionObservationManager(ObservationManager):
         started = time.perf_counter()
         attempts = []
         for attempt in range(3):
+            capture_start = time.perf_counter()
             frame = self.get_client_frame()
+            capture_end = time.perf_counter()
             state = self.from_frame(frame)
-            attempts.append({**self.last_pose_info, 'elapsed_ms': (time.perf_counter()-started)*1000})
+            attempts.append({**self.last_pose_info, 'capture_start': capture_start,
+                             'capture_end': capture_end,
+                             'elapsed_ms': (time.perf_counter()-started)*1000})
             if self.last_pose_info['valid'] or attempt == 2:
                 break
             reason = self.last_pose_info['reason']
@@ -69,6 +73,9 @@ class FusionObservationManager(ObservationManager):
                 self.tracker.force_search = True
             time.sleep(.02)
         self.last_pose_info.update(attempts=attempts, capture_attempts=len(attempts),
+                                   capture_start=attempts[-1]['capture_start'],
+                                   capture_end=attempts[-1]['capture_end'],
+                                   observation_end=time.perf_counter(),
                                    recovered=len(attempts)>1 and self.last_pose_info['valid'],
                                    observation_ms=(time.perf_counter()-started)*1000)
         return state

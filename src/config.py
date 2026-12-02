@@ -25,15 +25,18 @@ WIDTH = TRAIN_WIDTH    # Default to training values
 HEIGHT = TRAIN_HEIGHT
 
 # =============================================================================
-# DQN TRAINING PARAMETERS
+# SHARED TRAINING AND COMBAT PARAMETERS
 # =============================================================================
-# Core DQN hyperparameters
 ACTION_NAMES = ('attack', 'defense', 'dodge', 'jump',
-                'left_dodge', 'right_dodge', 'back_dodge')
+                'left_dodge', 'right_dodge', 'back_dodge', 'neutral')
 ACTION_SIZE = len(ACTION_NAMES)
-# Conservative timings for verifying visible defense and landing before a dodge.
-DEFENSE_HOLD_SECONDS = 0.30
-JUMP_WAIT_SECONDS = 0.90  # Additional wait after releasing the jump key.
+# Shortest tested pulse with 10/10 visible starts for all seven input actions in the settled arena.
+DEFENSE_HOLD_SECONDS = 0.02
+NEUTRAL_WAIT_SECONDS = 0.25  # Intentional idle time after release, before the next observation.
+ACTION_HOLD_SECONDS = {
+    'attack': .02, 'defense': DEFENSE_HOLD_SECONDS, 'dodge': .02,
+    'jump': .02, 'left_dodge': .02, 'right_dodge': .02, 'back_dodge': .02,
+}
 # Current Genichiro profile: require a unique non-player match of both limits.
 MEMORY_BOSS_MAX_HP = 9887
 MEMORY_BOSS_MAX_POSTURE = 4083
@@ -52,24 +55,30 @@ RESET_SETTLE_SECONDS = 2.0
 RESET_PLAYER_POSITION_TOLERANCE = 0.75
 RESET_BOSS_POSITION_TOLERANCE = 1.5  # Boss AI may move during the settle interval.
 # Weights apply to normalized [0, 1] changes, in training AND evaluation.
-SELF_HP_WEIGHT = 200.0
+SELF_HP_WEIGHT = 150.0
 BOSS_HP_WEIGHT = 1000.0
-SELF_POSTURE_WEIGHT = 50.0
-BOSS_POSTURE_WEIGHT = 50.0
+SELF_POSTURE_WEIGHT = 10.0
+BOSS_POSTURE_WEIGHT = 100.0
+PLAYER_REFILL_PENALTY = 100.0
+PLAYER_DEATH_PENALTY = 100.0
+BOSS_REFILL_REWARD = 150.0
+MIKIRI_COUNTER_REWARD = 40.0
+PERFECT_DEFLECT_REWARD = 40.0
+NORMAL_DEFLECT_REWARD = 20.0
+PLAYER_REFILL_HP_RATIO = 0.30  # Refill living player below this ratio; not invincibility.
+BOSS_REFILL_HP_RATIO = 0.40
 EPISODES = 3000           # Total number of training episodes
-BATCH_SIZE = 16           # Batch size for neural network training
-UPDATE_STEP = 50          # Steps between target network updates
 
 # =============================================================================
 # FILE PATH PARAMETERS
 # =============================================================================
 # Model and logging directories
-DQN_MODEL_PATH = "dqn_model/"
-DQN_LOG_PATH = "dqn_logs/"
+DQN_MODEL_PATH = "logs/dqn_model/"
+DQN_LOG_PATH = "logs/dqn_logs/"
 
 # PPO model and logging directories
-PPO_MODEL_PATH = "ppo_model/"
-PPO_LOG_PATH = "ppo_logs/"
+PPO_MODEL_PATH = "logs/ppo_model/"
+PPO_LOG_PATH = "logs/ppo_logs/"
 
 # =============================================================================
 # REWARD SYSTEM PARAMETERS

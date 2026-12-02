@@ -6,6 +6,8 @@ Run with 64-bit Python, elevated if the game is elevated.
 """
 import ctypes as C
 from ctypes import wintypes as W
+import math
+import re
 import struct
 import time
 
@@ -121,8 +123,13 @@ class SekiroMemoryReader(ReadOnlyProcess):
         posture_raw, max_posture = struct.unpack_from('<ii', data, 0x18)
         if not (0 < max_hp <= 1000000 and 0 <= hp <= max_hp):
             raise RuntimeError(f'Invalid character HP sample: {hp}/{max_hp}')
-        if not (0 < max_posture <= 1000000 and 0 <= posture_raw <= max_posture):
+        # A posture-breaking hit can briefly drive remaining posture slightly
+        # below zero before the game resets it. Bound that overshoot, then
+        # expose a valid [0, 1] ratio to the reward calculation.
+        if not (0 < max_posture <= 1000000 and
+                -max_posture // 10 <= posture_raw <= max_posture):
             raise RuntimeError(f'Invalid posture sample: {posture_raw}/{max_posture}')
+        posture_raw = max(0, posture_raw)
         # +0x148 is remaining endurance (alpha penalizes its decreases).
         # Expose accumulated posture so growth always means closer to a break.
         return {'hp': hp, 'max_hp': max_hp, 'hp_ratio': hp / max_hp,
@@ -132,12 +139,68 @@ class SekiroMemoryReader(ReadOnlyProcess):
                 'character_address': hex(character),
                 'status_address': hex(status), 'timestamp': time.time()}
 
+    def read_character_animation(self, character):
+        """Read the latest TimeAct queue entry for a bound character.
+
+        This reports a raw animation ID, not a semantic attack name. The queue
+        layout was checked against the live Sekiro code layout above.
+        """
+        modules = self._pointer(character + 0x1ff8)
+        time_act = self._pointer(modules + 0x10)
+        data = self.read(time_act + 0x20, 0xd0)
+        write_index, read_index = struct.unpack_from('<ii', data, 0xc8)
+        if not (0 <= write_index < 10 and 0 <= read_index < 10):
+            raise RuntimeError(f'Invalid animation queue indices: {write_index}/{read_index}')
+        offset = read_index * 0x14
+        animation_id, play_time = struct.unpack_from('<if', data, offset)
+        if animation_id < 0 or not math.isfinite(play_time) or play_time < 0:
+            raise RuntimeError(f'Invalid animation sample: {animation_id}/{play_time}')
+        return {'animation_id': animation_id, 'play_time': play_time,
+                'read_index': read_index, 'write_index': write_index,
+                'timestamp': time.time()}
+
+    def read_character_position(self, actor):
+        """Read the validated physics position used by encounter reset."""
+        character = int(actor['character_address'], 16)
+        status = int(actor['status_address'], 16)
+        if self._pointer(status + 8) != character:
+            raise RuntimeError('Character position owner mismatch')
+        modules = self._pointer(character + 0x1ff8)
+        physics = self._pointer(modules + 0x68)
+        position = struct.unpack('<3f', self.read(physics + 0x80, 12))
+        if not all(math.isfinite(value) for value in position):
+            raise RuntimeError('Non-finite character position')
+        return position
+
+    def read_character_pose(self, actor):
+        """Read physics angle and XYZ together (SekiroTool physics +0x74/+0x80)."""
+        character = int(actor['character_address'], 16)
+        status = int(actor['status_address'], 16)
+        if self._pointer(status + 8) != character:
+            raise RuntimeError('Character pose owner mismatch')
+        modules = self._pointer(character + 0x1ff8)
+        physics = self._pointer(modules + 0x68)
+        data = self.read(physics + 0x74, 0x18)
+        angle = struct.unpack_from('<f', data)[0]
+        position = struct.unpack_from('<3f', data, 0xc)
+        if not all(math.isfinite(value) for value in (angle, *position)):
+            raise RuntimeError('Non-finite character pose')
+        if abs(angle) > 2 * math.pi + .1:
+            raise RuntimeError(f'Invalid character facing angle: {angle}')
+        return {'position': position, 'angle': angle}
+
     def read_combat(self, boss_max_hp, boss_max_posture):
         player = self.read_player()
         characters = enumerate_characters(self)
         bound = getattr(self, '_bound_boss_character', None)
         candidates = [c for c in characters if bound is not None and
                       not c['is_player'] and c['character'] == bound]
+        if candidates and (candidates[0]['max_hp'] != boss_max_hp or
+                           candidates[0]['status_raw_130_15c'][7] != boss_max_posture):
+            raise RuntimeError(
+                f'Bound Boss profile changed: address={bound}, '
+                f'expected={boss_max_hp}/{boss_max_posture}, '
+                f'found={candidates[0]["max_hp"]}/{candidates[0]["status_raw_130_15c"][7]}')
         if not candidates:
             candidates = [c for c in characters
                       if not c['is_player'] and c['max_hp'] == boss_max_hp
@@ -147,6 +210,11 @@ class SekiroMemoryReader(ReadOnlyProcess):
         boss = self.read_character(int(candidates[0]['character'], 16))
         if boss['character_address'] == player['character_address']:
             raise RuntimeError('Boss profile resolved to player')
+        if boss['max_hp'] != boss_max_hp or boss['max_posture'] != boss_max_posture:
+            raise RuntimeError(
+                f'Boss profile changed during read: address={boss["character_address"]}, '
+                f'expected={boss_max_hp}/{boss_max_posture}, '
+                f'found={boss["max_hp"]}/{boss["max_posture"]}')
         self._bound_boss_character = candidates[0]['character']
         return {'player': player, 'boss': boss,
                 'boss_selection': 'unique_hp_and_posture_profile'}

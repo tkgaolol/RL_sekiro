@@ -18,6 +18,10 @@ SIGNATURES = {
 }
 
 
+class CameraRequestStalled(RuntimeError):
+    """The native camera request remained pending until the bounded deadline."""
+
+
 def camera_objects(reader):
     camera = reader._pointer(reader._pointer(reader.base + 0x3D5C0A0) + 0x30)
     return camera, reader._pointer(camera + 0x60)
@@ -89,6 +93,8 @@ def restore_camera_memory(reader, yaw, pitch, *, diagnostic=None,
             else:
                 stable_since = None
             sleep(.02)
+        if flags_now != b'\0\0':
+            raise CameraRequestStalled('Native camera request remained pending for 2 seconds')
         raise RuntimeError('Native camera request did not produce stable target angles within 2 seconds')
     except BaseException as exc:
         report.update(status='failed', error=f'{type(exc).__name__}: {exc}')

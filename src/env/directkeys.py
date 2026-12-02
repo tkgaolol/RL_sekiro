@@ -147,32 +147,50 @@ class Input(ctypes.Structure):
 
 # Actuals Functions
 
+def scan_code_and_flags(hexKeyCode, *, up=False):
+    """Split E0-prefixed scan codes from the SendInput extended-key flag."""
+    return (hexKeyCode & 0x7F,
+            0x0008 | (0x0001 if hexKeyCode & 0x80 else 0) | (0x0002 if up else 0))
+
 def PressKey(hexKeyCode):
     extra = ctypes.c_ulong(0)
     ii_ = Input_I()
-    ii_.ki = KeyBdInput( 0, hexKeyCode, 0x0008, 0, ctypes.pointer(extra) )
+    code, flags = scan_code_and_flags(hexKeyCode)
+    ii_.ki = KeyBdInput(0, code, flags, 0, ctypes.pointer(extra))
     x = Input( ctypes.c_ulong(1), ii_ )
-    ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
+    if ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x)) != 1:
+        raise OSError(f'SendInput key-down failed for scan code {hexKeyCode:#x}')
 
 def ReleaseKey(hexKeyCode):
     extra = ctypes.c_ulong(0)
     ii_ = Input_I()
-    ii_.ki = KeyBdInput( 0, hexKeyCode, 0x0008 | 0x0002, 0, ctypes.pointer(extra) )
+    code, flags = scan_code_and_flags(hexKeyCode, up=True)
+    ii_.ki = KeyBdInput(0, code, flags, 0, ctypes.pointer(extra))
     x = Input( ctypes.c_ulong(1), ii_ )
-    ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
+    if ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x)) != 1:
+        raise OSError(f'SendInput key-up failed for scan code {hexKeyCode:#x}')
     
     
-def defense():
+def defense(hold_seconds=None):
+    hold_seconds = config.ACTION_HOLD_SECONDS['defense'] if hold_seconds is None else hold_seconds
+    timing = {'defense_press_start': time.perf_counter()}
     try:
         PressKey(dk["M"])
-        time.sleep(config.DEFENSE_HOLD_SECONDS)
+        timing['defense_press_sent'] = time.perf_counter()
+        time.sleep(hold_seconds)
     finally:
+        timing['defense_release_start'] = time.perf_counter()
         ReleaseKey(dk["M"])
+        timing['defense_release_sent'] = time.perf_counter()
+    return timing
     
-def attack():
-    PressKey(dk["J"])
-    time.sleep(0.05)
-    ReleaseKey(dk["J"])
+def attack(hold_seconds=None):
+    hold_seconds = config.ACTION_HOLD_SECONDS['attack'] if hold_seconds is None else hold_seconds
+    try:
+        PressKey(dk["J"])
+        time.sleep(hold_seconds)
+    finally:
+        ReleaseKey(dk["J"])
     #time.sleep(0.1)
     
 def go_forward():
@@ -195,39 +213,47 @@ def go_right():
     time.sleep(0.4)
     ReleaseKey(dk["D"])
     
-def jump():
-    PressKey(dk["SPACE"])
-    time.sleep(0.1)
-    ReleaseKey(dk["SPACE"])
+def jump(hold_seconds=None):
+    hold_seconds = config.ACTION_HOLD_SECONDS['jump'] if hold_seconds is None else hold_seconds
+    try:
+        PressKey(dk["SPACE"])
+        time.sleep(hold_seconds)
+    finally:
+        ReleaseKey(dk["SPACE"])
     #time.sleep(0.1)
     
-def dodge():#闪避
-    PressKey(dk["LSHIFT"])
-    time.sleep(0.1)
-    ReleaseKey(dk["LSHIFT"])
+def dodge(hold_seconds=None):#闪避
+    hold_seconds = config.ACTION_HOLD_SECONDS['dodge'] if hold_seconds is None else hold_seconds
+    try:
+        PressKey(dk["LSHIFT"])
+        time.sleep(hold_seconds)
+    finally:
+        ReleaseKey(dk["LSHIFT"])
     #time.sleep(0.1)
     
-def directional_dodge(direction):
+def directional_dodge(direction, hold_seconds=None):
     """Hold the direction while pressing dodge, always releasing both keys."""
     try:
         PressKey(dk[direction])
         PressKey(dk['LSHIFT'])
-        time.sleep(0.1)
+        time.sleep(config.ACTION_HOLD_SECONDS[{'A': 'left_dodge', 'D': 'right_dodge',
+                                                'S': 'back_dodge'}[direction]]
+                   if hold_seconds is None else hold_seconds)
     finally:
         ReleaseKey(dk['LSHIFT'])
         ReleaseKey(dk[direction])
 
 
-def left_dodge():
-    directional_dodge('A')
+def left_dodge(hold_seconds=None):
+    directional_dodge('A', hold_seconds)
 
 
-def right_dodge():
-    directional_dodge('D')
+def right_dodge(hold_seconds=None):
+    directional_dodge('D', hold_seconds)
 
 
-def back_dodge():
-    directional_dodge('S')
+def back_dodge(hold_seconds=None):
+    directional_dodge('S', hold_seconds)
 
 
 def lock_vision():
