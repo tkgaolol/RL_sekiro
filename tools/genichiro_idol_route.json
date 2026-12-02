@@ -1,0 +1,26 @@
+{
+  "idol_position": [139.2774658203125, -50.71551513671875, -161.29464721679688],
+  "idol_tolerance": 1,
+  "idol_source_max_distance": 20,
+  "idol_facing_angle": 0.24095988273620605,
+  "idol_angle_tolerance": 0.15,
+  "idol_camera_yaw": -3.1316261333337714,
+  "idol_camera_pitch": 0.3823174994999734,
+  "steps": [
+    {"key": "E", "wait": 1.5},
+    {"key": "DOWN", "wait": 0.25},
+    {"key": "DOWN", "wait": 0.25},
+    {"key": "DOWN", "wait": 0.25},
+    {"key": "DOWN", "wait": 0.25},
+    {"key": "DOWN", "wait": 0.25},
+    {"key": "DOWN", "wait": 0.25},
+    {"key": "DOWN", "wait": 0.25},
+    {"key": "DOWN", "wait": 0.25},
+    {"key": "DOWN", "wait": 0.5},
+    {"key": "RETURN", "wait": 1.0},
+    {"key": "DOWN", "wait": 0.3},
+    {"key": "DOWN", "wait": 0.5},
+    {"key": "RETURN", "wait": 0.8},
+    {"key": "RETURN", "wait": 10.0}
+  ]
+}
