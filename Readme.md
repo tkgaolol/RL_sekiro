@@ -1,145 +1,102 @@
 # RL Sekiro
 
-使用强化学习训练 AI 游玩《只狼：影逝二度》，目前训练场景为**苇名弦一郎**。
+让 AI 在《只狼：影逝二度》里实战苇名弦一郎。你可以用 PPO 或 DQN 从零训练，也可以先录下自己的操作，用行为克隆（BC）教 AI 模仿，再进游戏微调。下面用四帧内存观测起步，无需下载视觉模型。
 
-项目包含 DQN 和 PPO，目前主要使用 Fusion PPO：将游戏截图与 YOLOv8 small 提取的姿态融合，选择攻击、防御、闪避、跳跃、左闪、右闪、后闪共 7 个动作。图像编码器可选 ResNet18 或纯 CNN。
+## 实战结果
 
-游戏内存用于读取双方血量与架势、计算奖励，以及复活、传送和恢复相机；不直接作为策略网络输入。训练在单个游戏实例中实时运行，支持自动重置和连续采样。
+2026-12-02，五个四帧内存模型各打了 10 场。每场不限时，记录到玩家首次自动补血、死亡或打完第一阶段。**这 50 场中，纯 BC 每场都打掉了 Boss 血量，BC 后用 PPO 微调的模型坚持时间最长；没有模型打完第一阶段。**
 
-## 运行环境
+| 模型 | 打掉 Boss 血量的场次 | 单场削血中位数¹ | 战斗时长中位数 | 最长录像 | 权重 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PPO | 8/10 | 6.9% | 6.0 秒 | [11.47 秒](evaluation_20261202/ppo.mp4) | [下载](evaluation_20261202/ppo.pth) |
+| DQN | 4/10 | 0% | 13.7 秒 | [32.30 秒](evaluation_20261202/dqn.mp4) | [下载](evaluation_20261202/dqn.pth) |
+| BC | 10/10 | 3.4% | 16.9 秒 | [43.97 秒](evaluation_20261202/bc.mp4) | [下载](evaluation_20261202/bc.pth) |
+| BC → PPO | 7/10 | 5.2% | 22.8 秒 | [57.33 秒](evaluation_20261202/bc_ppo.mp4) | [下载](evaluation_20261202/bc_ppo.pth) |
+| BC → DQN | 0/10 | 0% | 19.2 秒 | [35.17 秒](evaluation_20261202/bc_dqn.mp4) | [下载](evaluation_20261202/bc_dqn.pth) |
 
-- Windows、64 位 Python；当前使用 Conda 环境 `sekiro_rl`。
-- 支持 CUDA 的 NVIDIA 显卡，以及匹配的 PyTorch、torchvision。
-- Python 依赖：OpenCV、NumPy、pywin32、TensorBoard、Ultralytics；绘图另需 Matplotlib。
-- 游戏窗口标题为 `Sekiro`，建议使用 1280×720 窗口模式。游戏以管理员运行时，终端也需要管理员权限。
-- 使用已验证可复活的游戏与 Mod 配置。内存读写有版本校验，不保证兼容其他版本。
+¹ 单场累计伤害除以 Boss 最大血量。另一次离线 BC 实验用两份手打示范训练，留出最后一轮验证，动作预测准确率为 **74.2%**。
 
-PPO 需要隐藏玩家模型的 Mod，场内保持只有一个可见敌人，以便识别 Boss 姿态。**隐藏玩家模型与修改器的“隐身”是两项不同功能。**
+## 安装
+
+### 1. 安装游戏，设置窗口和按键
+
+在 Windows 上安装《只狼：影逝二度》，启动游戏后完成以下设置：
+
+- **画面**：显示模式选 **窗口模式**，分辨率选 **1024 × 576**。自动从鬼佛返回弦一郎的脚本会检查这个尺寸。
+- **键盘**：给「锁定目标」增加 `Y`，给「攻击」增加 `J`，给「防御」增加 `M`。可以保留原有鼠标绑定。
+- **移动**：确认移动为 `W/A/S/D`，闪避为左 `Shift`，跳跃为 `Space`。保存设置，退出游戏再安装 Mod。
+
+### 2. 安装 Mod
+
+从 Katalash 的发布页下载 [Sekiro Mod Engine 0.1.16](https://www.nexusmods.com/sekiro/mods/6?tab=files)。本项目使用的 `mods.zip` 来自 alpha-sekiro 项目说明中的[配套 Mod 下载入口](https://www.jianguoyun.com/p/DX_Eu1AQ76KXCRjzocgEIAA)。
+
+1. 打开游戏安装目录，找到 `sekiro.exe`。Steam 用户可从游戏的「管理 → 浏览本地文件」进入。
+2. 解压 Mod Engine，把里面的 `dinput8.dll` 和 `modengine.ini` 放在 `sekiro.exe` 旁边。
+3. 解压 `mods.zip`，把整个 `mods` 文件夹放在同一目录。检查能直接看到 `mods/chr/`、`mods/param/` 和 `mods/parts/`。
+4. 打开 `modengine.ini`，确认 `useModOverrideDirectory=1` 和 `modOverrideDirectory="\mods"`，然后重新启动游戏。
+
+### 3. 安装并设置风灵月影修改器
+
+从 [FLiNG 作者发布页](https://flingtrainer.com/trainer/sekiro-shadows-die-twice-trainer/) 下载 24 项版修改器，解压并启动，确认已连接游戏。开启修改器热键，打开 **回生无冷却** 和 **无限回生**，两项在采集、训练和评估期间都保持开启。
+
+| 准备做什么 | 无敌（小键盘 `2`） | 隐身（小键盘 `.`） |
+| --- | --- | --- |
+| 让 AI 训练或评估 | **开启** | **开启** |
+| 手打采集 BC 示范 | 关闭 | 关闭 |
+
+每次启动 AI 训练或评估前，都在修改器界面确认**无敌和隐身已经开启**。脚本会在首次重置完成后自动关闭这两项，让 AI 开始实战。
+
+### 4. 安装 Python 环境
+
+安装 Conda 和支持 CUDA 12.6 的 NVIDIA 驱动。在项目根目录打开支持 Conda 的 PowerShell，执行：
+
+```powershell
+conda create -n sekiro_rl python=3.12.11 -y
+conda activate sekiro_rl
+python -m pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu126
+python -m pip install numpy==2.2.6 opencv-python==4.12.0.88 pywin32==311 tensorboard==2.20.0 ultralytics==8.3.253
+```
+
+需要录视频时，另装 FFmpeg 并把它的 `bin` 目录加入 PATH。重新打开终端，运行 `ffmpeg -version` 确认可用，再执行 `conda activate sekiro_rl`。
 
 ## 开始使用
 
-准备好上述依赖并激活环境，以下命令在项目根目录执行：
+载入能进入苇名弦一郎战斗的存档，关闭游戏菜单。采集或运行 AI 时保持游戏窗口在前台。
+
+**直接运行现成模型。** 完成上面的游戏和修改器设置后，运行以下命令，按终端提示开始。只看一场可将命令末尾改为 `--models bc_ppo --rounds 1`。
 
 ```powershell
-conda activate sekiro_rl
+python tools/evaluate_memory_models.py --no-time-limit --models ppo dqn bc bc_ppo bc_dqn --rounds 10
 ```
 
-姿态识别使用 YOLOv8 small，模型权重应放在 `pose_model/yolov8s-pose.pt`。
-
-进入弦一郎场景，关闭游戏菜单，隐藏玩家模型，并确认修改器处于**热键开启、隐身开启、无敌关闭**。首次重置完成后，脚本会关闭无敌和隐身，再开始采样；当前实现中热键始终保持开启，不自动切换 `Ctrl+Shift+Home`。每次重新启动训练前，都应确认这个初始状态。
-
-游戏按键需与项目一致：攻击 `J`、防御 `M`、闪避 `左 Shift`、跳跃 `Space`、移动 `W/A/S/D`、锁定 `Y`。修改器使用 `Ctrl+Shift+Home` 切换热键、小键盘 `.` 切换隐身、小键盘 `2` 切换无敌。
-
-先做一次短训练，确认动作、重置和更新正常：
+**1. 录手打示范。** 锁定弦一郎，关闭隐身和无敌。下面两个命令选一个，按 F7 开始或另起一轮，F8 停止。至少录两轮有效示范，最后一轮用作验证。
 
 ```powershell
-python src/algorithm/ppo/training.py --encoder resnet --max-steps 128
+# 只保存 BC 数据
+python tools/record_memory_demonstrations.py --output logs/demonstrations/my_demo.jsonl
+
+# 保存相同的 BC 数据，额外生成同名 MP4
+python tools/record_memory_demonstrations_video.py --output logs/demonstrations/my_demo.jsonl
 ```
 
-正式训练时选择一种图像分支，单独运行：
+**2. 训练 BC。** 使用上一步的 JSONL，训练结束时终端会打印检查点路径。
 
 ```powershell
-# ResNet18 + 姿态
-python src/algorithm/ppo/training.py --encoder resnet --episodes 1000
-
-# 纯 CNN + 姿态
-python src/algorithm/ppo/training.py --encoder cnn --episodes 1000
+python tools/train_memory_imitation.py logs/demonstrations/my_demo.jsonl --history-frames 4
 ```
 
-程序会自动聚焦游戏、倒数 5 秒并开始训练。死亡后自动复活和重置；模型更新期间开启修改器保护，更新结束后重置环境并继续采样。按 **F8** 或在项目根目录创建 `STOP_PPO` 文件停止，停止会在检查点生效，可能需要等待当前动作或重置结束。下次启动前移除 `STOP_PPO` 文件。
-
-续训和评估时，编码器需与检查点一致：
+**3. 进游戏评估或继续训练。** 每次启动评估或强化学习前，先开启修改器的隐身和无敌。脚本会在重置完成后关闭保护。将下面的路径替换成上一步打印的检查点路径。
 
 ```powershell
-python src/algorithm/ppo/training.py --encoder resnet --latest --episodes 1000
-python src/algorithm/ppo/testing.py --encoder resnet --model "检查点路径.pth"
+$model = "你的检查点路径.pth"
+
+# 观看模型实战
+python src/algorithm/ppo/testing.py --observation-mode memory --history-frames 4 --model "$model"
+
+# 从 BC 检查点开始 PPO 微调
+python src/algorithm/ppo/training.py --observation-mode memory --history-frames 4 --model "$model"
 ```
 
-模型保存在 `ppo_model/fusion/<encoder>/`，日志保存在 `ppo_logs/fusion/<encoder>/`。动作、奖励及开局位置等配置见 `src/config.py`。DQN 入口位于 `src/algorithm/dqn/`。
+要从零训练，直接运行最后一条命令并去掉 `--model "$model"`。按 F8 停止。模型和运行日志保存在 `logs/`。
 
-## 强化学习环境与 MDP
-
-以下描述当前 **Fusion PPO** 训练流程。完整游戏状态包含双方位置、动作、血量、架势、Boss AI 和相机等；策略只能看到截图及检测出的姿态，因此从策略视角更准确地说是 **POMDP（部分可观测决策过程）**。游戏引擎负责状态转移，环境通过按键与内存接口交互，不使用人工编写的转移模型。
-
-### 观测 Observation
-
-每次观察返回 `{'image': image, 'pose': pose}`，两个分支来自同一张最终截图：
-
-| 分支 | 内容与形状 |
-|---|---|
-| 图像 | 游戏客户区截图，按 1280×720 参考坐标裁剪 `(342,58)-(942,658)`，再缩放为 `uint8[3,224,224]`，颜色顺序为 BGR。进入网络后除以 255；ResNet 分支另外转换 RGB 并使用 ImageNet 标准化。 |
-| 姿态 | YOLOv8s-pose 检测 Boss，输出 `float32[74]`：边界框 4 个坐标＋2 个置信度标志，以及 17 个关节点各自的 2 个坐标＋2 个置信度标志。坐标映射到策略图像空间，关节点减去各轴最小值，进入网络时再按图像宽高缩放。 |
-
-姿态选择使用质量筛选和连续帧关联；检测无效时最多补采两张新截图，仍无效则使用零坐标和无效标志，不复用旧骨架。当前策略没有帧堆叠或循环网络；跟踪器使用历史信息选择目标，但网络接收的是当前观测。重置后清空跟踪状态。
-
-血量、架势和内存地址仅用于环境控制、奖励及诊断，不输入策略网络。图像与姿态各编码为 256 维，拼接后用于 Actor 的 7 动作分布和 Critic 的状态价值估计。
-
-### 动作 Action
-
-动作空间为 `Discrete(7)`，每步只能选择一个动作，没有单独的等待、前进或治疗动作。
-
-| ID | 动作 | 按键 | 按住时间 | 松键后等待 |
-|---|---|---|---|---|
-| 0 | 攻击 | J | 0.05 秒 | 0.65 秒，可用 `--attack-wait` 调整 |
-| 1 | 防御／弹反 | M | 0.30 秒 | 0.20 秒 |
-| 2 | 闪避 | 左 Shift | 0.10 秒 | 0.60 秒 |
-| 3 | 跳跃 | Space | 0.10 秒 | 0.90 秒 |
-| 4 | 左闪 | A + 左 Shift | 0.10 秒 | 0.60 秒 |
-| 5 | 右闪 | D + 左 Shift | 0.10 秒 | 0.60 秒 |
-| 6 | 后闪 | S + 左 Shift | 0.10 秒 | 0.60 秒 |
-
-锁定由环境自动尝试维护，不占用动作编号。动作后的实际间隔还包含截图、内存读取和推理开销，所以一步不是固定帧数，不同动作的时长也不同。
-
-### 转移与采样 Step
-
-一次 `step(action)` 按以下顺序执行：
-
-1. 发送动作按键、松键，并等待对应时间，游戏持续运行。
-2. 尝试锁定 Boss，读取双方内存状态，检查角色身份和数值上限是否变化。
-3. 用上次状态与本次状态的差值计算奖励和死亡标志。
-4. 采集下一次图像与姿态；必要时为低血量 Boss 回血并修正奖励基线。
-5. 返回 `(observation, reward, done, info)`；`info` 包含血量、架势、奖励分量及采样耗时。
-
-内存读取与截图依次发生，并非同一时刻的原子快照。当前只运行一个实时游戏环境，没有多实例并行、游戏倍速或逐帧推进。读取失败或角色身份／上限异常时中止，不把伪造状态当作训练样本。
-
-### 奖励 Reward
-
-令 `h_p/h_b` 为玩家／Boss 血量除以各自实际血量上限，`p_p/p_b` 为已积累架势除以各自实际架势上限；`Δx = x(t+1) - x(t)`。内存原始架势是剩余容量，环境先转换成已积累架势。非死亡步的奖励是四项之和：
-
-```text
-r = 200 × Δh_p                  # 玩家掉血惩罚，回血则为正
-  - 1000 × Δh_b                 # Boss 掉血奖励，回血则为负
-  - 50 × max(0, Δp_p)           # 玩家架势增长惩罚
-  + 50 × max(0, Δp_b)           # Boss 架势增长奖励
-```
-
-架势下降不奖不罚，没有额外的存活、空闲或胜利奖励。玩家死亡的这一步只保留玩家血量项，即 `-200 × h_p(t)`，丢弃同时造成的 Boss 伤害收益和双方架势项。
-
-Boss 血量低于 5% 时，先结算本步奖励，再按实际上限补满并更新基线，避免脚本回血产生负奖励；这不结束回合。日志记录原始奖励，PPO 存入 buffer 时乘 `0.01`。优化目标为期望折扣累计奖励，PPO 折扣因子 `γ=0.99`，按决策步折扣，不按实际经过秒数修正。
-
-### 回合结束与截断
-
-- **终止（done）**：只有玩家血量为 0 才结束回合，终止状态的 bootstrap 值为 0。Boss 低血量回血并非击杀或胜利终止。
-- **更新截断**：PPO 每收集 64 步更新一次，更新后若继续训练，会强制重置，即使玩家仍存活。此时用重置前状态的价值 bootstrap，切断轨迹，不把重置前后当作连续战斗。
-- **训练停止**：达到 `--max-steps`、死亡回合数达到 `--episodes`，或收到 F8／停止文件。正常到达采样上限时会更新剩余 buffer；人工停止与异常不等同于玩家死亡。
-
-### 环境重置 Reset
-
-`reset()` 建立配置中的弦一郎开局位置和朝向，使用真实血量上限回血。首次通过 Boss 血量／架势上限配置匹配目标，之后校验角色身份；场景与重置目标见 `src/config.py` 的 `MEMORY_BOSS_*`、`RESET_*`。
-
-1. **进入保护**：首次启动接管用户已开启的隐身，再开启无敌；后续重置开启隐身与无敌。修改器热键全程保持开启。
-2. **等待与复活**：保护后等待 4 秒；若玩家死亡，写入实际最大血量复活，并观察 2.2 秒的恢复过程。
-3. **恢复场景**：传送玩家和 Boss 到各自配置位置，补满双方血量；等待位置稳定，通过原生内存请求恢复相机朝向，再重新锁定 Boss。
-4. **恢复采样**：先关闭无敌，再关闭隐身；重新读取战斗状态作为奖励基线，清空姿态跟踪、步数及回合累计奖励，获得初始观测。
-
-模型更新期间也使用隐身与无敌保护，游戏保持运行，不通过 Esc 暂停；更新后在同一保护范围内完成重置，再解除保护采样。修改器状态依赖约定的初始状态与按键切换，脚本不能直接核验修改器是否生效。
-
-重置会校验地址、场地、位置、相机和锁定，失败时有界重试或停止。它**不是完整游戏存档恢复**：不会重置 Boss AI、动画或双方架势，因此不能保证每次内部状态完全相同。复活血量变正也不单独代表重置成功。
-
-实现入口：[环境与 step/reset](src/env/env_core.py)、[动作](src/env/actions.py)、[观测](src/env/fusion_observation.py)、[奖励](src/env/rewards.py)、[内存重置](src/memory_reset.py)、[PPO 采样与更新](src/algorithm/ppo/training.py)。
-
-## 参考项目
-
-- [DQN_play_sekiro](https://github.com/analoganddigital/DQN_play_sekiro)：参考只狼强化学习与 DQN 游戏交互实现。
-- [alpha-sekiro](https://github.com/ChenWendi2001/alpha-sekiro)：参考内存状态读取、环境重置、动作与奖励设计，以及图像和姿态融合思路；本项目姿态提取使用 YOLO，主要训练算法为 PPO。
-- [SekiroTool](https://github.com/borgCode/SekiroTool)：参考游戏内存与相机指针结构。
+参考项目：[DQN_play_sekiro](https://github.com/analoganddigital/DQN_play_sekiro)、[alpha-sekiro](https://github.com/ChenWendi2001/alpha-sekiro)、[SekiroTool](https://github.com/borgCode/SekiroTool)。
